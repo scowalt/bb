@@ -9,13 +9,23 @@ const mocks = vi.hoisted(() => ({
   refresh: vi.fn<() => Promise<void>>(),
   whenReady: vi.fn(async () => {}),
   loadUrl: vi.fn(async () => {}),
-  restoreSavedWindows: vi.fn(async () => []),
+  restoreSavedWindows: vi.fn(async () => [
+    { browserWindow: { id: 1 }, stateKey: "window-1" },
+  ]),
   connectStart: vi.fn(),
   updateStart: vi.fn(),
   spawn: vi.fn(() => {
     throw new Error("Stop before launching a real process");
   }),
   logError: vi.fn(),
+  window: {
+    id: 1,
+    getTitle: () => "bb",
+    isDestroyed: () => false,
+    on() {},
+    setTitle() {},
+    webContents: { id: 1, isDestroyed: () => false, on() {}, send() {} },
+  },
 }));
 
 vi.mock("electron", () => ({
@@ -31,7 +41,11 @@ vi.mock("electron", () => ({
     whenReady: mocks.whenReady,
   },
   autoUpdater: { on() {} },
-  BrowserWindow: { getAllWindows: () => [] },
+  BrowserWindow: {
+    fromId: () => mocks.window,
+    getAllWindows: () => [],
+    getFocusedWindow: () => null,
+  },
   ipcMain: { handle() {}, on() {} },
   nativeImage: { createFromPath() {} },
   powerMonitor: { on() {} },
@@ -67,6 +81,9 @@ vi.mock("../src/desktop-window-factory.js", () => ({
   }),
 }));
 vi.mock("../src/menu.js", () => ({ installApplicationMenu() {} }));
+vi.mock("../src/desktop-context-menu.js", () => ({
+  registerDesktopContextMenu() {},
+}));
 vi.mock("../src/connect-server-sync.js", () => ({
   createConnectServerSync: () => ({ start: mocks.connectStart }),
 }));
@@ -111,10 +128,13 @@ it("opens the packaged loading window while host discovery is pending", async ()
         windowRestoreCalls: mocks.restoreSavedWindows.mock.calls.length,
       }).toEqual({ readinessCalls: 1, windowRestoreCalls: 1 });
     });
-    expect(mocks.restoreSavedWindows).toHaveBeenCalledWith({
-      initialUrl: expect.stringMatching(/^data:text\/html/),
+    await vi.waitFor(() => {
+      expect(mocks.loadUrl).toHaveBeenCalledWith(
+        expect.objectContaining({
+          url: expect.stringMatching(/^data:text\/html/),
+        }),
+      );
     });
-    expect(mocks.loadUrl).toHaveBeenCalled();
     expect(mocks.connectStart).not.toHaveBeenCalled();
     expect(mocks.updateStart).not.toHaveBeenCalled();
     expect(mocks.spawn).not.toHaveBeenCalled();
