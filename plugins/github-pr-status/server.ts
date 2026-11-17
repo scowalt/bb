@@ -607,6 +607,8 @@ function githubPrStatusPlugin(
       },
       watch(key, { signal }) {
         store.watch(key, signal);
+        if (!store.hasPullRequest(key) || store.isSettled(key))
+          void inspectRefs(key, false);
         return retainEnvironmentEvents();
       },
     },
