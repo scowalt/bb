@@ -31,15 +31,23 @@ import {
   PullRequestSummaryLabel,
 } from "./PullRequestContextSegment";
 import { useOpenPullRequest } from "./PullRequestListParts";
-import { usePullRequestActions, useThreadPullRequests } from "./queries";
+import {
+  useEarlierPullRequests,
+  usePullRequestActions,
+  useThreadPullRequests,
+} from "./queries";
 
-export interface PullRequestRowHandlers {
+export interface PullRequestRowActions {
   isPending: boolean;
-  onOpen(): void;
-  onCopyLink(): void;
   onMarkReady(): void;
   onMarkDraft(): void;
   onMerge(method: PullRequestMergeMethod): void;
+}
+
+export interface PullRequestRowHandlers {
+  onOpen(): void;
+  onCopyLink(): void;
+  actions: PullRequestRowActions | null;
 }
 
 export function PullRequestRowMenu({
@@ -51,6 +59,7 @@ export function PullRequestRowMenu({
   handlers: PullRequestRowHandlers;
   offersMerge?: boolean;
 }) {
+  const actions = handlers.actions;
   const canMerge =
     offersMerge &&
     pullRequest.state === "open" &&
@@ -95,15 +104,15 @@ export function PullRequestRowMenu({
           <Icon name="Link" />
           Copy link
         </DropdownMenuItem>
-        {canMerge ? (
+        {actions !== null && canMerge ? (
           <>
             <DropdownMenuSeparator />
             {MERGE_ACTIONS.map((action) => (
               <DropdownMenuItem
                 key={action.method}
                 textValue={action.label}
-                disabled={handlers.isPending}
-                onSelect={() => handlers.onMerge(action.method)}
+                disabled={actions.isPending}
+                onSelect={() => actions.onMerge(action.method)}
               >
                 <Icon name="GitMerge" />
                 {action.label}
@@ -111,14 +120,14 @@ export function PullRequestRowMenu({
             ))}
           </>
         ) : null}
-        {canChangeStatus ? (
+        {actions !== null && canChangeStatus ? (
           <>
             <DropdownMenuSeparator />
             {pullRequest.state === "draft" ? (
               <DropdownMenuItem
                 textValue="Mark ready for review"
-                disabled={handlers.isPending}
-                onSelect={handlers.onMarkReady}
+                disabled={actions.isPending}
+                onSelect={actions.onMarkReady}
               >
                 <Icon name="GitPullRequestArrow" />
                 Mark ready for review
@@ -126,8 +135,8 @@ export function PullRequestRowMenu({
             ) : (
               <DropdownMenuItem
                 textValue="Convert to draft"
-                disabled={handlers.isPending}
-                onSelect={handlers.onMarkDraft}
+                disabled={actions.isPending}
+                onSelect={actions.onMarkDraft}
               >
                 <Icon name="GitPullRequestDraft" />
                 Convert to draft
@@ -173,20 +182,30 @@ export function PullRequestContextCardRowView({
   );
 }
 
+function useLinkHandlers(
+  pullRequest: PullRequest,
+): Omit<PullRequestRowHandlers, "actions"> {
+  const device = useService(Device);
+  return {
+    onOpen: useOpenPullRequest(pullRequest.url),
+    onCopyLink: () => void device.copyToClipboard({ text: pullRequest.url }),
+  };
+}
+
 export function usePullRequestRowHandlers(
   environmentId: string,
   pullRequest: PullRequest,
 ): PullRequestRowHandlers {
-  const device = useService(Device);
-  const onOpen = useOpenPullRequest(pullRequest.url);
+  const links = useLinkHandlers(pullRequest);
   const actions = usePullRequestActions(environmentId);
   return {
-    isPending: actions.isPending,
-    onOpen,
-    onCopyLink: () => void device.copyToClipboard({ text: pullRequest.url }),
-    onMarkReady: () => void actions.markReady(),
-    onMarkDraft: () => void actions.markDraft(),
-    onMerge: (method) => void actions.merge(method),
+    ...links,
+    actions: {
+      isPending: actions.isPending,
+      onMarkReady: () => void actions.markReady(),
+      onMarkDraft: () => void actions.markDraft(),
+      onMerge: (method) => void actions.merge(method),
+    },
   };
 }
 
@@ -205,6 +224,15 @@ function PullRequestRow({
   );
 }
 
+function EarlierPullRequestRow({ pullRequest }: { pullRequest: PullRequest }) {
+  return (
+    <PullRequestContextCardRowView
+      pullRequest={pullRequest}
+      handlers={{ ...useLinkHandlers(pullRequest), actions: null }}
+    />
+  );
+}
+
 export function PullRequestContextCardRow({
   threadId,
   environment,
@@ -212,12 +240,25 @@ export function PullRequestContextCardRow({
   const enabled =
     Shell.useSettings().values?.[SHOW_PULL_REQUEST_SETTING] === true;
   const entries = useThreadPullRequests({ threadId, environment }, { enabled });
-  if (entries.length > 1) return null;
-  return entries.map(({ environmentId, pullRequest }) => (
-    <PullRequestRow
-      key={environmentId}
-      environmentId={environmentId}
-      pullRequest={pullRequest}
-    />
-  ));
+  const [only] = entries;
+  const single = entries.length === 1 ? only : undefined;
+  const earlier = useEarlierPullRequests(
+    single?.environmentId ?? null,
+    single?.pullRequest ?? null,
+  );
+  if (single === undefined) return null;
+  return (
+    <>
+      <PullRequestRow
+        environmentId={single.environmentId}
+        pullRequest={single.pullRequest}
+      />
+      {earlier.map((earlierPullRequest) => (
+        <EarlierPullRequestRow
+          key={earlierPullRequest.url}
+          pullRequest={earlierPullRequest}
+        />
+      ))}
+    </>
+  );
 }
