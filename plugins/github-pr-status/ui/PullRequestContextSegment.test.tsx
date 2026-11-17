@@ -10,7 +10,11 @@ import {
 import type { ExperimentalThreadContextSegmentReference } from "@get-bb/plugin-sdk/app";
 import { Fragment, type ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { EnvironmentPullRequest, PullRequest } from "../contract";
+import type {
+  EnvironmentPullRequest,
+  EnvironmentPullRequestHistory,
+  PullRequest,
+} from "../contract";
 import { PullRequestContextCardRow } from "./PullRequestContextCardRow";
 import { PullRequestInfoRow } from "./PullRequestInfoRow";
 import {
@@ -25,6 +29,7 @@ import {
 
 const sdk = vi.hoisted(() => ({
   rows: {} as Record<string, EnvironmentPullRequest>,
+  history: {} as Record<string, EnvironmentPullRequestHistory>,
   settings: { showPullRequest: true } as Record<string, boolean> | undefined,
   workEnvironmentIds: [] as string[],
   tags: {} as Record<string, string>,
@@ -38,9 +43,13 @@ const sdk = vi.hoisted(() => ({
 vi.mock("@get-bb/plugin-sdk/app", () => {
   return {
     experimental_useRpcKeyedQuery: (query: {
+      method: string;
       keys: string[];
       enabled?: boolean;
     }) => {
+      if (query.method === "pullRequestHistory") {
+        return { data: sdk.history, error: null, refetch: async () => {} };
+      }
       if (query.enabled !== false) sdk.readKeys.push(query.keys);
       return { data: sdk.rows, error: null, refetch: async () => {} };
     },
@@ -86,8 +95,16 @@ vi.mock("@get-bb/plugin-sdk/app", () => {
         {action}
       </div>
     ),
-    experimental_DetailRow: ({ children }: { children: ReactNode }) => (
-      <div data-detail-row="">{children}</div>
+    experimental_DetailRow: ({
+      label,
+      children,
+    }: {
+      label: string;
+      children: ReactNode;
+    }) => (
+      <div data-detail-row="" role="group" aria-label={label}>
+        {children}
+      </div>
     ),
     experimental_InfoSection: ({
       label,
@@ -188,6 +205,7 @@ afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
   sdk.rows = {};
+  sdk.history = {};
   sdk.settings = { showPullRequest: true };
   sdk.isPending = false;
   sdk.workEnvironmentIds = [];
@@ -437,5 +455,65 @@ describe("pull request context segment", () => {
     );
     expect(screen.queryByRole("region", { name: "Pull requests" })).toBeNull();
     expect(sdk.environmentReads).toEqual([]);
+  });
+
+  describe("after the environment switched from an earlier pull request", () => {
+    const EARLIER: PullRequest = {
+      ...PULL_REQUEST,
+      number: 127,
+      title: "Diagnose the setup",
+      state: "merged",
+      attention: "merged",
+      url: "https://github.com/acme/bb/pull/127",
+      headRefName: "bb/setup-diagnosis",
+    };
+
+    function showWithEarlier() {
+      show(PULL_REQUEST);
+      sdk.history = { env_1: { pullRequests: [PULL_REQUEST, EARLIER] } };
+    }
+
+    it("keeps the current branch's pull request in the banner and counts the earlier one beside it", () => {
+      showWithEarlier();
+      renderPart("summary");
+
+      expect(
+        screen.getByRole("link", { name: /^Pull request 128:/u }),
+      ).toBeTruthy();
+      expect(
+        screen.getByRole("button", { name: "1 earlier pull request" })
+          .textContent,
+      ).toBe("+1");
+      expect(screen.queryByRole("link", { name: /127/u })).toBeNull();
+    });
+
+    it("shows no count when the environment had only one pull request", () => {
+      show(PULL_REQUEST);
+      sdk.history = { env_1: { pullRequests: [PULL_REQUEST] } };
+      renderPart("summary");
+      expect(screen.queryByRole("button", { name: /earlier/u })).toBeNull();
+    });
+
+    it("lists the earlier pull request below the current one in Info", () => {
+      showWithEarlier();
+      render(
+        <PullRequestInfoRow
+          threadId="thr_1"
+          projectId="proj_1"
+          environment={{ id: "env_1" }}
+        />,
+      );
+
+      const links = screen
+        .getAllByRole("link")
+        .map((link) => link.getAttribute("aria-label"));
+      expect(links).toEqual([
+        expect.stringMatching(/^Pull request 128:/u),
+        expect.stringMatching(/^Pull request 127: Merged/u),
+      ]);
+      expect(
+        screen.getByRole("group", { name: "Earlier PRs" }).textContent,
+      ).toBe("#127Merged");
+    });
   });
 });
