@@ -20,11 +20,12 @@
     }
   },
   "bb--github-pr-status": {
-    "version": "1.0",
+    "version": "1.1",
     "members": {
       "markDraft": "method eb3a9a7f2222",
       "markReady": "method eb3a9a7f2222",
       "merge": "method 18e414de4e5c",
+      "pullRequestHistory": "state 1eda2f6a7f72",
       "pullRequests": "state 17b84e6c6cbc",
       "refresh": "method fc6fec62a871"
     }
