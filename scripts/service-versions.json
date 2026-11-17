@@ -113,20 +113,22 @@
     }
   },
   "bb--github-pr-status": {
-    "version": "2.0",
+    "version": "2.1",
     "members": {
       "markDraft": "method 715aa72a818a",
       "markReady": "method 715aa72a818a",
       "merge": "method d53f4e945abc",
+      "pullRequestHistory": "state 1eda2f6a7f72",
       "pullRequests": "state 17b84e6c6cbc",
       "refresh": "method 0d79029bd18d"
     }
   },
   "bb--github-pr-status/host": {
-    "version": "1.0",
+    "version": "1.1",
     "members": {
       "act": "method 96900da2b006",
       "upstream": "method 8461fa03a6c1",
+      "urlViews": "method f32237c1a4ae",
       "views": "method 263071f7229d"
     }
   },
