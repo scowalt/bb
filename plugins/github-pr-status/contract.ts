@@ -196,6 +196,13 @@ export type EnvironmentPullRequest = z.infer<
   typeof environmentPullRequestSchema
 >;
 
+export const environmentPullRequestHistorySchema = z
+  .object({ pullRequests: z.array(pullRequestSchema) })
+  .strict();
+export type EnvironmentPullRequestHistory = z.infer<
+  typeof environmentPullRequestHistorySchema
+>;
+
 export const pullRequestMergeMethodSchema = z.enum([
   "merge",
   "squash",
@@ -220,6 +227,17 @@ const calls = {
       })
       .strict(),
     output: z.record(z.string(), environmentPullRequestSchema),
+    keyTags: (key: string) => [environmentPullRequestTag(key)],
+  },
+  pullRequestHistory: {
+    experimental_description:
+      "Every GitHub pull request each environment has had, newest first, keyed by environment id. The current branch's pull request, when it has one, is first.",
+    input: z
+      .object({
+        keys: z.array(z.string().min(1)).min(1).max(PULL_REQUESTS_MAX_KEYS),
+      })
+      .strict(),
+    output: z.record(z.string(), environmentPullRequestHistorySchema),
     keyTags: (key: string) => [environmentPullRequestTag(key)],
   },
   refresh: {
@@ -266,6 +284,14 @@ export const PullRequestStatus = defineService(
       access: { environment: "viewer" },
       alias: { method: "pullRequests", discoverable: true },
     }),
+    pullRequestHistory: state({
+      input: calls.pullRequestHistory.input,
+      output: calls.pullRequestHistory.output,
+      keyTags: calls.pullRequestHistory.keyTags,
+      description: calls.pullRequestHistory.experimental_description,
+      access: { environment: "viewer" },
+      alias: { method: "pullRequestHistory", discoverable: true },
+    }),
     refresh: method({
       ...forEnvironment("refresh"),
       access: { environment: "viewer" },
@@ -291,7 +317,7 @@ export const PullRequestStatus = defineService(
   },
   {
     description: "GitHub pull request status and actions for bb environments.",
-    version: "2.0",
+    version: "2.1",
   },
 );
 
@@ -367,6 +393,22 @@ export const PullRequestHost = defineService(
           .strict(),
       ),
     }),
+    urlViews: method({
+      retryable: true,
+      input: z
+        .object({
+          reads: z
+            .array(
+              z
+                .object({ path: z.string().min(1), url: z.string().url() })
+                .strict(),
+            )
+            .min(1)
+            .max(HOST_VIEWS_MAX_READS),
+        })
+        .strict(),
+      output: z.array(hostPullRequestLookupSchema),
+    }),
     upstream: method({
       input: z.object({ path: z.string().min(1) }).strict(),
       output: hostRefsSchema,
@@ -382,5 +424,5 @@ export const PullRequestHost = defineService(
       output: hostPullRequestActionResultSchema,
     }),
   },
-  { on: "host" },
+  { on: "host", version: "1.1" },
 );
