@@ -92,6 +92,9 @@ function viewResults(
 const VIEWS = "svc.bb--github-pr-status.host.views";
 const UPSTREAM = "svc.bb--github-pr-status.host.upstream";
 const ACT = "svc.bb--github-pr-status.host.act";
+const PUBLISHED = expect.arrayContaining([
+  expect.stringMatching(/^read:svc\.bb--github-pr-status\.pullRequests:/u),
+]);
 
 async function plugin(bb: BbPluginApi): Promise<void> {
   await startPlugin(entry, { bb });
@@ -322,7 +325,7 @@ describe("GitHub PR Status server", () => {
           return () => {};
         }) as never,
         callHost: (call) => {
-          if (call.method === "upstream")
+          if (call.method === UPSTREAM)
             return { oid: `oid-${branch}`, branchName: branch };
           return (call.input as { reads: ViewRead[] }).reads.map((read) => ({
             lookup: {
@@ -360,7 +363,7 @@ describe("GitHub PR Status server", () => {
       await vi.waitFor(() =>
         expect(
           fake.harness.experimental_rpcInvalidations.slice(invalidations),
-        ).toContainEqual(["environment:env-1"]),
+        ).toContainEqual(PUBLISHED),
       );
       expect(await read()).toMatchObject({
         "env-1": { pullRequest: { number: 283 } },
@@ -384,10 +387,58 @@ describe("GitHub PR Status server", () => {
       await vi.waitFor(() =>
         expect(
           fake.harness.experimental_rpcInvalidations.slice(invalidations),
-        ).toContainEqual(["environment:env-1"]),
+        ).toContainEqual(PUBLISHED),
       );
       stop();
     });
+
+    it("keeps both PRs after a branch switch, the current branch's first", async () => {
+      const { fake } = await switchWhileHidden();
+      const stop = fake.harness.experimental_watchRpc("pullRequests", {
+        key: "env-1",
+      });
+      await vi.waitFor(async () =>
+        expect(
+          await fake.harness.callRpc("pullRequestHistory", { keys: ["env-1"] }),
+        ).toMatchObject({
+          "env-1": { pullRequests: [{ number: 283 }, { number: 282 }] },
+        }),
+      );
+      stop();
+
+      const text = await fake.harness.runCli(["show", "env-1"]);
+      expect(text.stdout).toMatch(/^Pull request: #283 open/u);
+      expect(text.stdout).toContain(
+        "Earlier pull requests:\n  #282 merged - Ship it (bb/first) https://github.com/acme/bb/pull/282",
+      );
+      const json = await fake.harness.runCli(["show", "env-1", "--json"]);
+      expect(JSON.parse(json.stdout)).toMatchObject({
+        outcome: "available",
+        pullRequest: { number: 283 },
+        pullRequests: [{ number: 283 }, { number: 282 }],
+      });
+    });
+  });
+
+  it("starts an upgraded database's history from its saved links", async () => {
+    const fake = await setup({});
+    await fake.harness.callRpc("pullRequests", { keys: ["env-1"] });
+    fake.bb.storage
+      .database()
+      .exec("DROP TABLE history; DELETE FROM _bb_migrations WHERE id = 1;");
+
+    const next = await fake.harness.reload(plugin);
+    await expect(
+      next.harness.callRpc("pullRequestHistory", {
+        keys: ["env-1", "env-2"],
+      }),
+    ).resolves.toEqual({
+      "env-1": {
+        pullRequests: [expect.objectContaining({ number: 7 })],
+      },
+      "env-2": { pullRequests: [] },
+    });
+    await next.harness.dispose();
   });
 
   it("serves cached rows without looking up the environment or machine again", async () => {

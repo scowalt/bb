@@ -9,10 +9,16 @@ const { data } = useObserveKeys(status.pullRequests, [environmentId]);
 `contract.ts`. `pullRequests` is a keyed read: pass up to 200 environment IDs
 and get one row per ID.
 
+`pullRequestHistory` takes the same keys and returns `{ pullRequests }` per
+environment: the current branch's PR first when it has one, then earlier PRs
+newest first. It shares the row tag of `pullRequests`, so a watched
+`pullRequests` key refreshes both. Earlier open or draft PRs are checked about
+every 5 minutes while watched.
+
 Plugins on the older SDK call the same methods by RPC name, such as
 `experimental_useRpcKeyedQuery` with `method: "pullRequests"`.
 `bb plugin rpc inspect bb--github-pr-status` prints the schemas of
-`pullRequests`, `markReady`, `markDraft`, and `merge`.
+`pullRequests`, `pullRequestHistory`, `markReady`, `markDraft`, and `merge`.
 
 ## How fresh a row is
 

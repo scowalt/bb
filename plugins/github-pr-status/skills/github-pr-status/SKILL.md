@@ -16,9 +16,17 @@ The plugin finds the PR of the environment's current branch with `gh`, in the
 environment's folder on its machine. That machine needs `gh` installed and
 signed in, and its forks and remotes apply.
 
+The plugin also remembers every PR the environment's branches have had. The
+current branch's PR stays primary: it is the only one `ready`, `draft` and
+`merge` act on. The banner's `+N` menu, the thread context card and the Info
+tab's Earlier PRs row show the earlier ones.
+
 - `show --json` prints `{ "outcome": "available", "pullRequest" }`,
   `{ "outcome": "absent" }`, or `{ "outcome": "unavailable", "message" }`.
-  `unavailable` is not the same as having no PR.
+  `unavailable` is not the same as having no PR. Each also has `pullRequests`,
+  every PR the environment has had, current first, then newest first.
+- `bb thread show` prints the earlier PRs too, and its `--json` adds
+  `environment.pullRequest.earlierPullRequests`.
 - `ready` needs a draft PR, `draft` an open one, and `merge` an open one that
   GitHub reports as mergeable. Each reads the PR again first and says why it
   can't go on.

@@ -111,6 +111,21 @@ export function useThreadPullRequests(
   }, [made, own, ownId, thread.environment]);
 }
 
+export function useEarlierPullRequests(
+  environmentId: string | null | undefined,
+  current: PullRequest | null,
+): PullRequest[] {
+  const { pullRequestHistory } = useService(PullRequestStatus);
+  const { data } = useObserveKeys(
+    pullRequestHistory,
+    environmentId ? [environmentId] : [],
+  );
+  const history = environmentId
+    ? (data[environmentId]?.pullRequests ?? [])
+    : [];
+  return history.filter((pullRequest) => pullRequest.url !== current?.url);
+}
+
 const MERGE_METHOD_STORAGE_KEY = "bb.pullRequest.mergeMethod";
 
 function isMergeMethod(value: string | null): value is PullRequestMergeMethod {
