@@ -51,8 +51,12 @@ import {
   type PullRequestLine,
 } from "./PullRequestListParts";
 import { PullRequestNextStepLabel } from "./PullRequestNextStepLabel";
-import { PullRequestStatusPill } from "./PullRequestStatusPill";
 import {
+  PullRequestStateIcon,
+  PullRequestStatusPill,
+} from "./PullRequestStatusPill";
+import {
+  useEarlierPullRequests,
   usePullRequestActions,
   useThreadPullRequests,
   type EnvironmentPullRequestEntry,
@@ -133,6 +137,69 @@ export function PullRequestLink({
         />
       ) : null}
     </a>
+  );
+}
+
+export function earlierPullRequestsLabel(count: number): string {
+  return `${count} earlier pull request${count === 1 ? "" : "s"}`;
+}
+
+function EarlierPullRequestMenuItem({
+  pullRequest,
+}: {
+  pullRequest: PullRequest;
+}) {
+  return (
+    <DropdownMenuItem
+      textValue={`#${pullRequest.number} ${pullRequest.title}`}
+      aria-label={`Pull request ${pullRequest.number}: ${describePullRequestStatus(pullRequest)}`}
+      onSelect={useOpenPullRequest(pullRequest.url)}
+    >
+      <PullRequestStateIcon pullRequest={pullRequest} className="size-3.5" />
+      <span className="shrink-0 text-muted-foreground">
+        #{pullRequest.number}
+      </span>
+      <span className="min-w-0 max-w-72 truncate">{pullRequest.title}</span>
+      <span className="shrink-0 text-muted-foreground">
+        {PULL_REQUEST_STATE_DISPLAY[pullRequest.state].label}
+      </span>
+    </DropdownMenuItem>
+  );
+}
+
+export function EarlierPullRequestsMenu({
+  pullRequests,
+}: {
+  pullRequests: readonly PullRequest[];
+}) {
+  if (pullRequests.length === 0) return null;
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button
+          type="button"
+          aria-label={earlierPullRequestsLabel(pullRequests.length)}
+          className={cn(
+            "flex shrink-0 items-center text-xs text-muted-foreground transition-colors hover:bg-state-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring data-[state=open]:bg-state-active data-[state=open]:text-foreground",
+            CONTEXT_CARD_SEGMENT_CLASS,
+          )}
+        >
+          +{pullRequests.length}
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        align="start"
+        sideOffset={2}
+        mobileTitle="Earlier pull requests"
+      >
+        {pullRequests.map((pullRequest) => (
+          <EarlierPullRequestMenuItem
+            key={pullRequest.url}
+            pullRequest={pullRequest}
+          />
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
@@ -412,9 +479,20 @@ export function PullRequestSegmentSummary(
 ) {
   const entries = useThreadPullRequests(props);
   const [only] = entries;
+  const single = entries.length === 1 ? only : undefined;
+  const earlier = useEarlierPullRequests(
+    single?.environmentId ?? null,
+    single?.pullRequest ?? null,
+  );
   if (only === undefined) return null;
-  return entries.length === 1 ? (
-    <PullRequestLink pullRequest={only.pullRequest} segments={props.segments} />
+  return single !== undefined ? (
+    <>
+      <PullRequestLink
+        pullRequest={single.pullRequest}
+        segments={props.segments}
+      />
+      <EarlierPullRequestsMenu pullRequests={earlier} />
+    </>
   ) : (
     <PullRequestsMenu entries={entries} segments={props.segments} />
   );
