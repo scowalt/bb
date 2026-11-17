@@ -2,8 +2,14 @@ import { defineService, remote, state } from "@get-bb/plugin-sdk/next";
 import { githubPrStatusRpcContract } from "./contract.js";
 import { environmentPullRequestTag } from "./read-contract.js";
 
-const { pullRequests, refresh, markReady, markDraft, merge } =
-  githubPrStatusRpcContract;
+const {
+  pullRequests,
+  pullRequestHistory,
+  refresh,
+  markReady,
+  markDraft,
+  merge,
+} = githubPrStatusRpcContract;
 export const pullRequestStatus = defineService(
   ":status",
   {
@@ -14,6 +20,14 @@ export const pullRequestStatus = defineService(
       keyed: true,
       tagsForKey: (key) => [environmentPullRequestTag(key)],
       description: pullRequests.experimental_description,
+    }),
+    pullRequestHistory: state({
+      input: pullRequestHistory.input,
+      output: pullRequestHistory.output,
+      method: "pullRequestHistory",
+      keyed: true,
+      tagsForKey: (key) => [environmentPullRequestTag(key)],
+      description: pullRequestHistory.experimental_description,
     }),
     refresh: remote({
       input: refresh.input,

@@ -145,6 +145,7 @@ it("refreshes the installed owner while the Info row reads the existing keyed ca
         pullRequests: () => ({
           env_info: { outcome: "available", pullRequest: pullRequest() },
         }),
+        pullRequestHistory: () => ({ env_info: { pullRequests: [] } }),
       },
     },
   );
@@ -152,7 +153,10 @@ it("refreshes the installed owner while the Info row reads the existing keyed ca
   expect(requests).toEqual([
     { id: "pr-copy", method: "refresh", input: { environmentId: "env_info" } },
   ]);
-  expect(info.rpcCalls.map((call) => call.method)).toEqual(["pullRequests"]);
+  expect(info.rpcCalls.map((call) => call.method)).toEqual([
+    "pullRequests",
+    "pullRequestHistory",
+  ]);
 });
 
 const registration = app.threadRowMetadata[0]!;

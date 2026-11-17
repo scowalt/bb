@@ -12,7 +12,7 @@ import { GithubFaviconIcon } from "./GithubFaviconIcon";
 import { useOpenUrlClick } from "./PullRequestContextSegment";
 import { PullRequestNextStepLabel } from "./PullRequestNextStepLabel";
 import { PullRequestStateIcon } from "./PullRequestStatusPill";
-import { useThreadPullRequests } from "./queries";
+import { useEarlierPullRequests, useThreadPullRequests } from "./queries";
 import type { PullRequest } from "../contract";
 
 export function PullRequestSummary({
@@ -64,13 +64,42 @@ export function PullRequestRow({ pullRequest }: { pullRequest: PullRequest }) {
   );
 }
 
+export function EarlierPullRequestsRow({
+  pullRequests,
+}: {
+  pullRequests: readonly PullRequest[];
+}) {
+  if (pullRequests.length === 0) return null;
+  return (
+    <DetailRow icon="GitPullRequest" label="Earlier PRs" align="start">
+      <span className="flex min-w-0 flex-col gap-1">
+        {pullRequests.map((pullRequest) => (
+          <PullRequestSummary key={pullRequest.url} pullRequest={pullRequest} />
+        ))}
+      </span>
+    </DetailRow>
+  );
+}
+
 export function PullRequestInfoRow({
   threadId,
   environment,
 }: ExperimentalThreadInfoProps) {
   const entries = useThreadPullRequests({ threadId, environment });
+  const [only] = entries;
+  const single = entries.length === 1 ? only : undefined;
+  const historyEnvironmentId =
+    single?.environmentId ??
+    (entries.length === 0 ? (environment?.id ?? null) : null);
+  const earlier = useEarlierPullRequests(
+    historyEnvironmentId,
+    single?.pullRequest ?? null,
+  );
   if (entries.length > 1) return null;
-  return entries.map(({ environmentId, pullRequest }) => (
-    <PullRequestRow key={environmentId} pullRequest={pullRequest} />
-  ));
+  return (
+    <>
+      {single ? <PullRequestRow pullRequest={single.pullRequest} /> : null}
+      <EarlierPullRequestsRow pullRequests={earlier} />
+    </>
+  );
 }
