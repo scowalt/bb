@@ -62,6 +62,7 @@ import type {
   PluginMentionSearchContext,
   PluginMentionTrigger,
   PluginMachines,
+  NewThreadExecutionChooser,
   PluginAiServices,
   PluginProviderDeclaration,
   ExperimentalPluginMcpServer,
@@ -116,6 +117,7 @@ import {
   providerIconRefusalMessage,
   undeclaredIconProblem,
   createContributionRegistry,
+  validateNewThreadExecutionChooserRegistration,
   validateSettingsUpdate,
   validatePluginAiServiceDeclaration,
   validatePluginProviderDeclaration,
@@ -324,6 +326,7 @@ export interface PluginApiHandle {
   instructionProvider: PluginInstructionProvider | null;
   mcpServersProvider: PluginMcpServersProvider | null;
   toolSource: NormalizedPluginToolSource | null;
+  newThreadExecutionChooser: NewThreadExecutionChooser | null;
   mentionProviders: PluginMentionProviderRecord[];
   readonly canOverlap: boolean;
   activate(): void;
@@ -569,6 +572,7 @@ export function createPluginApi(options: {
   settingsChanged: () => void;
   reportNeedsConfiguration: (message: string) => void;
   isAgentToolNameTaken: (name: string) => string | undefined;
+  findNewThreadExecutionChooserOwner: () => string | undefined;
   isEnvironmentProviderIdTaken: (id: string) => string | undefined;
   isMachineProviderIdTaken: (id: string) => string | undefined;
   reportRegistrationProblem: (message: string) => void;
@@ -1035,6 +1039,7 @@ export function createPluginApi(options: {
   const { records: contributions } = registry;
   const { providerEnvResolvers, providerEnvHealthResolvers } = contributions;
   let toolSource: NormalizedPluginToolSource | null = null;
+  let newThreadExecutionChooser: NewThreadExecutionChooser | null = null;
 
   const agents: PluginAgents = {
     ...registry.agents,
@@ -1268,6 +1273,15 @@ export function createPluginApi(options: {
   const providers: PluginProviders = {
     register: providerRegistrations.register,
     ...registry.providers,
+    experimental_chooseNewThreadExecution(chooser) {
+      assertLive();
+      validateNewThreadExecutionChooserRegistration({
+        chooser,
+        heldByThisPlugin: newThreadExecutionChooser !== null,
+        heldByOtherPlugin: options.findNewThreadExecutionChooserOwner(),
+      });
+      newThreadExecutionChooser = chooser;
+    },
   };
 
   const experimental_environments: PluginEnvironments = {
@@ -1534,6 +1548,9 @@ export function createPluginApi(options: {
     },
     get toolSource() {
       return toolSource;
+    },
+    get newThreadExecutionChooser() {
+      return newThreadExecutionChooser;
     },
     mentionProviders,
     get canOverlap() {
