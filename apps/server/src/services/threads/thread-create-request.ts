@@ -55,6 +55,7 @@ export interface ThreadCreateServiceRequest extends Omit<
   "environment" | "pluginMetadata" | "providerId"
 > {
   environment: EnvironmentArgs | ProviderEnvironmentArgs | null;
+  executionChosenByPlugin?: boolean;
   pluginMetadata: { pluginId: string; metadata: JsonObject } | null;
   providerId: string;
   parentNotifications: ThreadParentNotifications;
