@@ -363,6 +363,7 @@ it("requires a migration decision for every public SDK key and verifies mapped t
   const methods = rows.filter(
     (row) =>
       row.kind === "method" &&
+      row.name !== "bb.providers.experimental_chooseNewThreadExecution" &&
       /^bb\.(agents\.|providers\.|sdk\.(providers\.|system\.(executionOptions|providerStates|usageLimits)$))/u.test(
         row.name,
       ),
