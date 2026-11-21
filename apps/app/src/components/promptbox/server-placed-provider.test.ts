@@ -5,6 +5,7 @@ import {
 } from "./NewThreadComposer";
 
 const ready = {
+  hideModelPicker: false,
   environmentProviderInputsBlocker: null,
   environmentSetupRequiredReason: null,
   isCopyingAttachments: false,
