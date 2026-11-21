@@ -25,6 +25,7 @@ const serverProvider = makeProviderInfo({
 const providers = [hostProvider, serverProvider];
 
 const ready = {
+  hideModelPicker: false,
   environmentProviderInputsBlocker: null,
   environmentSetupRequiredReason: null,
   isCopyingAttachments: false,
