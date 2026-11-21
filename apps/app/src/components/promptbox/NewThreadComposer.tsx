@@ -277,6 +277,13 @@ export function resolveSubmittedExecutionSources(
     : sources;
 }
 
+export interface NewThreadComposerSubmission extends Omit<
+  NewThreadRequest,
+  "model"
+> {
+  model?: string;
+}
+
 export interface NewThreadComposerProps {
   projectId: string | null;
   onProjectChange: (projectId: string) => void | Promise<void>;
@@ -285,7 +292,7 @@ export interface NewThreadComposerProps {
   seed?: NewThreadComposerSeed;
   resetKey?: string | number | null;
   preferReadyProviderWhenUnset?: boolean;
-  onSubmit: (request: NewThreadRequest) => void | Promise<void>;
+  onSubmit: (request: NewThreadComposerSubmission) => void | Promise<void>;
   focusRequest?: number;
   children: (state: NewThreadComposerState) => ReactNode;
 }
@@ -343,6 +350,7 @@ type ProjectDefaultsState =
   | { status: "resolved"; defaults: ProjectExecutionDefaults | null };
 
 export interface ResolveNewThreadSubmitDisabledReasonArgs {
+  hideModelPicker: boolean;
   environmentProviderInputsBlocker: string | null;
   environmentSetupRequiredReason: string | null;
   isCopyingAttachments: boolean;
@@ -379,6 +387,7 @@ export function resolveNewThreadSubmitDisabledReason(
 const UPLOADING_ATTACHMENTS = "Uploading attachments...";
 
 export function resolveNewThreadBlocker({
+  hideModelPicker,
   environmentProviderInputsBlocker,
   environmentSetupRequiredReason,
   isCopyingAttachments,
@@ -412,7 +421,7 @@ export function resolveNewThreadBlocker({
   if (!selectedProviderId) {
     return { message: "Select a provider.", reason: "provider_selection" };
   }
-  if (isLoadingModels) {
+  if (isLoadingModels && !hideModelPicker) {
     return pending("Loading models from the selected machine...");
   }
 
@@ -420,7 +429,11 @@ export function resolveNewThreadBlocker({
     modelLoadError?.code === "provider_unavailable" ||
     modelLoadError?.code === "missing_executable" ||
     modelLoadError?.code === "auth_required";
-  if (modelLoadError && (fatalModelLoadError || !selectedThreadModel)) {
+  if (
+    modelLoadError &&
+    !hideModelPicker &&
+    (fatalModelLoadError || !selectedThreadModel)
+  ) {
     return {
       message: formatModelLoadErrorText({
         error: modelLoadError,
@@ -437,7 +450,7 @@ export function resolveNewThreadBlocker({
   if (signInRequiredMessage !== null) {
     return { message: signInRequiredMessage, reason: "sign_in" };
   }
-  if (!selectedThreadModel) {
+  if (!selectedThreadModel && !hideModelPicker) {
     return { message: "Select a model.", reason: "model_selection" };
   }
   const setupMessage =
@@ -686,10 +699,10 @@ async function submitNewThreadRequest({
   setIsSubmitting,
   setAttachmentError,
 }: {
-  request: NewThreadRequest;
+  request: NewThreadComposerSubmission;
   submittedDraft: PromptDraftState;
   promptDraft: PromptDraftController;
-  onSubmit: (request: NewThreadRequest) => void | Promise<void>;
+  onSubmit: (request: NewThreadComposerSubmission) => void | Promise<void>;
   clearReuseEnvironment: () => void;
   isSubmittingRef: RefObject<boolean>;
   setIsSubmitting: (isSubmitting: boolean) => void;
@@ -782,6 +795,8 @@ export function NewThreadComposer({
     [hostsQuery.data],
   );
   const systemConfigQuery = useSystemConfig();
+  const hideModelPicker =
+    systemConfigQuery.data?.generalSettings.hideModelPicker ?? false;
   const primaryHostId =
     selectPrimaryHost(
       availableHosts,
@@ -1882,6 +1897,7 @@ export function NewThreadComposer({
       ? SERVER_PLACED_THREAD_ENVIRONMENT
       : (pickedEnvironment ?? SERVER_PLACED_THREAD_ENVIRONMENT);
   const submissionBlocker = resolveNewThreadBlocker({
+    hideModelPicker,
     environmentProviderInputsBlocker:
       serverPlacedProvider !== null
         ? null
@@ -1928,7 +1944,7 @@ export function NewThreadComposer({
         projectDefaultsUnavailable ||
         submissionEnvironment === null ||
         !selectedProviderId ||
-        !selectedThreadModel
+        (!selectedThreadModel && !hideModelPicker)
       ) {
         throw new Error(
           blocker ??
@@ -1941,10 +1957,10 @@ export function NewThreadComposer({
         ...executionInputSources,
         ...seededExecutionInputSources,
       };
-      const request: NewThreadRequest = {
+      const request: NewThreadComposerSubmission = {
         projectId,
         providerId: selectedProviderId,
-        model: selectedThreadModel,
+        ...(selectedThreadModel ? { model: selectedThreadModel } : {}),
         reasoningLevel,
         permissionMode,
         ...(supportsServiceTier && serviceTier ? { serviceTier } : {}),
@@ -1975,6 +1991,7 @@ export function NewThreadComposer({
       clearReuseEnvironment,
       executionInputSources,
       getPendingCount,
+      hideModelPicker,
       onSubmit,
       permissionMode,
       projectDefaultsUnavailable,
