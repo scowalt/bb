@@ -873,10 +873,11 @@ export async function createThreadFromRequest(
       );
     await ensureHostSessionReadyForWork(deps, { hostId: childHostId });
   }
-  const executionInput = await resolveThreadCreateExecutionInput(deps, {
-    hostId: childHostId,
-    input: requestInput,
-  });
+  const { chooserApplied, input: executionInput } =
+    await resolveThreadCreateExecutionInput(deps, {
+      hostId: childHostId,
+      input: requestInput,
+    });
   const {
     defaultModel: inheritedDefaultModel,
     providerId,
@@ -898,6 +899,7 @@ export async function createThreadFromRequest(
   } = executionInput;
   const request: ThreadCreateServiceRequest = {
     ...requestRest,
+    ...(chooserApplied ? { executionChosenByPlugin: true } : {}),
     ...(hierarchyParentThreadId
       ? { parentThreadId: hierarchyParentThreadId }
       : {}),
