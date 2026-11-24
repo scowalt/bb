@@ -103,7 +103,7 @@ export function browserTool(
   return agentTool({
     name: "browser",
     description:
-      'Use Browser Automation: open a headless browser on a named machine, run a trusted JavaScript script such as const p=await browser.getPage("main"); await p.goto("https://example.com"); await p.snapshot(), or close your session. Copy previewDirective once as a standalone line immediately after open. Close when done. No desktop sessions.',
+      'Use Browser Automation: open a headless browser on a named machine, run a trusted JavaScript script such as const p=await browser.getPage("main"); await p.goto("https://example.com"); await p.snapshot(), or close your session. Copy previewDirective once as a standalone line immediately after open. Close when done.',
     executionMode: "sequential",
     input: z.strictObject({ request: browserAction }),
     async execute({ request }, { threadId, signal }) {
@@ -119,10 +119,7 @@ export function browserTool(
       }
       if (request.action === "open") {
         const hostId = await fullMachine(request.machine);
-        const session = await browser.open({
-          threadId,
-          selection: { backend: "local", hostId },
-        });
+        const session = await browser.open({ threadId, hostId });
         return JSON.stringify({
           sessionId: session.id,
           previewDirective: previewDirective(session.id),
@@ -130,12 +127,9 @@ export function browserTool(
       }
       const sessionId = request.sessionId;
       const owned = (await browser.list({ threadId })).find(
-        (s) =>
-          s.id === sessionId &&
-          s.threadId === threadId &&
-          s.backend === "local",
+        (s) => s.id === sessionId && s.threadId === threadId,
       );
-      if (!owned) throw new Error("Not a headless browser of this thread");
+      if (!owned) throw new Error("Not a browser of this thread");
       signal.throwIfAborted();
       if (request.action === "close") {
         await browser.close({ threadId, sessionId });

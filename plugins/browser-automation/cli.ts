@@ -5,8 +5,11 @@ import {
   type CliContext,
   type CliResult,
 } from "@get-bb/plugin/server";
-import type { z } from "zod";
-import { profileSchema, type openSchema } from "./contracts.js";
+import {
+  DEFAULT_PROFILE,
+  profileSchema,
+  type ChromeSelection,
+} from "./contracts.js";
 
 export type BrowserCliMethod =
   | "open"
@@ -21,7 +24,9 @@ export type BrowserCliMethod =
 export interface BrowserCliInput {
   threadId: string;
   sessionId?: string;
-  selection?: z.input<typeof openSchema>["selection"];
+  hostId?: string;
+  profile?: string | null;
+  selection?: ChromeSelection;
   script?: string;
   timeoutMs?: number;
   page?: string;
@@ -53,8 +58,7 @@ const JSON_OPTION = {
   description: "Emit machine-readable JSON",
 } as const;
 
-const REOPEN_HINT =
-  "Open a new session with `bb browser-automation open --backend <desktop|local|chrome> --machine <host-id>`.";
+const REOPEN_HINT = "Open a new session with `bb browser-automation open`.";
 
 function resolveThreadId(option: string | undefined, ctx: CliContext): string {
   const threadId = option ?? ctx.threadId;
@@ -79,29 +83,32 @@ export function createBrowserAutomationCli(deps: {
     name: "browser-automation",
     access: "everyone",
     summary:
-      "Persistent DevBrowser desktop, headless and approved Chrome sessions",
+      "Remote browser sessions on the thread's host, shared with the side panel",
     description:
-      "Sessions belong to the thread that opened them. For headless sessions, run, pages, and screenshot renew expiry to 30 minutes after use, capped at 8 hours from creation.\nDesktop and approved Chrome sessions have a fixed deadline (at most 30 minutes).\nlist and thumbnail previews do not renew expiry; the full-size viewer and its input do. A stopped or expired session cannot be resumed; open a new one.",
+      "Sessions run in the remote browser on a bb host: the browser the user sees and controls in the side panel's Remote browser tab. By default they use the host's default profile, so the user and agents share one signed-in browser.\nWith the user's approval, --backend chrome instead opens a new page in their own running Chrome.\nSessions belong to the thread that opened them. run, pages, and screenshot renew expiry to 30 minutes after use, capped at 8 hours from creation; approved Chrome sessions have a fixed deadline (at most 30 minutes).\nlist and thumbnail previews do not renew expiry; the full-size viewer and its input do. A stopped or expired session cannot be resumed; open a new one.",
     commands: {
       open: cliCommand({
         summary:
-          "Open a desktop, local headless or user-approved Chrome session",
+          "Open a remote browser session on the thread's host, shared with the side panel, or a user-approved Chrome session",
         description:
           "To use the user's running, signed-in Chrome without importing cookies, confirm the machine and debugging port with them first. Run bb browser-automation open --backend chrome --machine <host> --port <number> --json and have them click Allow. This opens a new page, not an existing tab.",
+        constraints: [
+          { kind: "at-most-one", options: ["profile", "temporary", "port"] },
+          { kind: "requires", option: "port", needs: ["machine"] },
+        ],
         options: {
           backend: {
             type: "enum",
-            values: ["desktop", "local", "chrome"],
-            required: true,
+            values: ["local", "chrome"],
+            default: "local",
             description:
-              "desktop drives BB tabs; local runs headless; chrome requests access to running Chrome",
+              "local runs the shared remote browser; chrome requests access to the user's running Chrome",
           },
           machine: {
             type: "string",
-            required: true,
             placeholder: "name-or-id",
             description:
-              "Host that runs the browser: exact ID or unambiguous name",
+              "Host that runs the browser: exact ID or unambiguous name; defaults to the thread's environment host",
           },
           port: {
             type: "integer",
@@ -110,26 +117,17 @@ export function createBrowserAutomationCli(deps: {
             description:
               "Loopback port shown at chrome://inspect/#remote-debugging (chrome only); ask the user to click Allow",
           },
-          desktop: {
-            type: "string",
-            placeholder: "instance-id",
-            description: "Desktop instance to drive (desktop backend only)",
-          },
-          tab: {
-            type: "string",
-            placeholder: "tab-id",
-            description:
-              "Existing desktop tab to control instead of opening one (desktop backend only)",
-          },
-          headless: {
-            type: "boolean",
-            description: "Required for local, rejected by desktop and chrome",
-          },
           profile: {
             type: "string",
             placeholder: "name",
+            default: DEFAULT_PROFILE,
             description:
-              "Persistent host browser profile shared with the side panel, such as default (local backend only); omit for a temporary profile",
+              "Persistent browser profile on the host, shared with the side panel's Remote browser tab",
+          },
+          temporary: {
+            type: "boolean",
+            description:
+              "Use a clean, signed-out profile that is deleted when the session ends",
           },
           thread: THREAD_OPTION,
           json: JSON_OPTION,
@@ -139,14 +137,9 @@ export function createBrowserAutomationCli(deps: {
           const hostId = input.options.machine;
           const { port } = input.options;
           if (input.options.backend === "chrome") {
-            if (
-              port === undefined ||
-              input.options.headless ||
-              input.options.desktop !== undefined ||
-              input.options.tab !== undefined
-            ) {
+            if (port === undefined || hostId === undefined) {
               throw new CliError(
-                "Chrome requires --port <number> and cannot use --headless, --desktop or --tab",
+                "Chrome requires --machine <name-or-id> and --port <number>, and cannot use --profile or --temporary",
                 { code: "invalid_selection" },
               );
             }
@@ -165,50 +158,12 @@ export function createBrowserAutomationCli(deps: {
             throw new CliError("Only chrome accepts --port", {
               code: "invalid_selection",
             });
-          if (input.options.backend === "local") {
-            if (
-              !input.options.headless ||
-              input.options.desktop !== undefined ||
-              input.options.tab !== undefined
-            ) {
-              throw new CliError(
-                "Local sessions require --headless and cannot select desktop tabs",
-                { code: "invalid_selection" },
-              );
-            }
-            const profile = input.options.profile;
-            if (
-              profile !== undefined &&
-              !profileSchema.safeParse(profile).success
-            ) {
-              throw new CliError(
-                "Profile names use 1-40 lowercase letters, digits, and dashes, starting with a letter or digit",
-                { code: "invalid_selection" },
-              );
-            }
-            return deps.execute(
-              {
-                method: "open",
-                input: {
-                  threadId,
-                  selection: {
-                    backend: "local",
-                    hostId,
-                    ...(profile === undefined ? {} : { profile }),
-                  },
-                },
-              },
-              ctx,
-            );
-          }
-          const instanceId = input.options.desktop;
-          if (
-            instanceId === undefined ||
-            input.options.headless ||
-            input.options.profile !== undefined
-          ) {
+          const profile = input.options.temporary
+            ? null
+            : input.options.profile;
+          if (profile !== null && !profileSchema.safeParse(profile).success) {
             throw new CliError(
-              "Desktop sessions require --desktop <instance-id> and cannot use --headless or --profile",
+              "Profile names use 1-40 lowercase letters, digits, and dashes, starting with a letter or digit",
               { code: "invalid_selection" },
             );
           }
@@ -217,14 +172,8 @@ export function createBrowserAutomationCli(deps: {
               method: "open",
               input: {
                 threadId,
-                selection: {
-                  backend: "desktop",
-                  hostId,
-                  instanceId,
-                  ...(input.options.tab === undefined
-                    ? {}
-                    : { tabId: input.options.tab }),
-                },
+                profile,
+                ...(hostId === undefined ? {} : { hostId }),
               },
             },
             ctx,
@@ -356,7 +305,7 @@ export function createBrowserAutomationCli(deps: {
       }),
       preview: cliCommand({
         summary:
-          "Describe the live preview frame of a local headless session, without image bytes",
+          "Describe the live preview frame of a session, without image bytes",
         positionals: [SESSION_POSITIONAL],
         options: {
           after: {
@@ -383,8 +332,7 @@ export function createBrowserAutomationCli(deps: {
           ),
       }),
       stop: cliCommand({
-        summary:
-          "Cancel queued and running work and leave desktop tabs to the user; open a new session to resume",
+        summary: "Cancel queued and running work; open a new session to resume",
         positionals: [SESSION_POSITIONAL],
         options: { thread: THREAD_OPTION, json: JSON_OPTION },
         run: (input, ctx) =>
@@ -401,7 +349,7 @@ export function createBrowserAutomationCli(deps: {
       }),
       close: cliCommand({
         summary:
-          "Dispose owned browsers and desktop tabs; detach from user-approved Chrome",
+          "End the session and close its named pages; a shared profile keeps its other tabs, and approved Chrome is only detached",
         positionals: [SESSION_POSITIONAL],
         options: { thread: THREAD_OPTION, json: JSON_OPTION },
         run: (input, ctx) =>
