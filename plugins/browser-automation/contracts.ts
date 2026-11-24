@@ -5,12 +5,15 @@ export { previewDirective } from "./preview-directive.js";
 export const idSchema = z.string().min(1).max(160);
 export const sessionIdSchema = z.string().uuid();
 const chromePortSchema = z.number().int().min(1).max(65535);
+export const profileSchema = z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/);
+export const DEFAULT_PROFILE = "default";
 export const sessionSchema = z
   .object({
     id: sessionIdSchema,
     threadId: idSchema,
     hostId: idSchema,
     backend: z.enum(["desktop", "local", "chrome"]),
+    profile: profileSchema.nullable(),
     state: z.enum(["ready", "stopped", "closed"]),
     createdAt: z.number().int(),
     expiresAt: z.number().int(),
@@ -26,7 +29,13 @@ export const selectionSchema = z.discriminatedUnion("backend", [
       port: chromePortSchema,
     })
     .strict(),
-  z.object({ backend: z.literal("local"), hostId: idSchema }).strict(),
+  z
+    .object({
+      backend: z.literal("local"),
+      hostId: idSchema,
+      profile: profileSchema.optional(),
+    })
+    .strict(),
   z
     .object({
       backend: z.literal("desktop"),
@@ -65,6 +74,84 @@ export const outputSchema = z
   })
   .strict();
 export type RunOutput = z.infer<typeof outputSchema>;
+const pointSchema = {
+  x: z.number().min(0).max(10_000),
+  y: z.number().min(0).max(10_000),
+};
+const modifiersSchema = z.number().int().min(0).max(15);
+const browsableUrlSchema = z
+  .string()
+  .max(2_000)
+  .url()
+  .refine((url) => /^(https?:|about:)/i.test(url), {
+    message: "Only http, https and about URLs can be opened",
+  });
+export const viewerActionSchema = z.discriminatedUnion("type", [
+  z
+    .object({
+      type: z.literal("mouse"),
+      event: z.enum(["move", "down", "up"]),
+      ...pointSchema,
+      button: z.enum(["none", "left", "middle", "right"]),
+      clickCount: z.number().int().min(0).max(3),
+      modifiers: modifiersSchema,
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("wheel"),
+      ...pointSchema,
+      deltaX: z.number().min(-10_000).max(10_000),
+      deltaY: z.number().min(-10_000).max(10_000),
+      modifiers: modifiersSchema,
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("key"),
+      event: z.enum(["down", "up"]),
+      key: z.string().min(1).max(40),
+      code: z.string().max(40),
+      text: z.string().min(1).max(8).optional(),
+      keyCode: z.number().int().min(0).max(255),
+      modifiers: modifiersSchema,
+    })
+    .strict(),
+  z
+    .object({ type: z.literal("text"), text: z.string().min(1).max(10_000) })
+    .strict(),
+  z.object({ type: z.literal("navigate"), url: browsableUrlSchema }).strict(),
+  z
+    .object({
+      type: z.literal("history"),
+      delta: z.union([z.literal(-1), z.literal(1)]),
+    })
+    .strict(),
+  z.object({ type: z.literal("reload") }).strict(),
+  z
+    .object({
+      type: z.literal("resize"),
+      width: z.number().int().min(320).max(2_560),
+      height: z.number().int().min(240).max(2_560),
+    })
+    .strict(),
+  z.object({ type: z.literal("selectTab"), tabId: idSchema }).strict(),
+  z
+    .object({ type: z.literal("newTab"), url: browsableUrlSchema.optional() })
+    .strict(),
+  z.object({ type: z.literal("closeTab"), tabId: idSchema }).strict(),
+]);
+export type ViewerAction = z.infer<typeof viewerActionSchema>;
+export const viewerActionsSchema = z.array(viewerActionSchema).min(1).max(64);
+export const inputSchema = ownedSchema.extend({ actions: viewerActionsSchema });
+export const previewTabSchema = z
+  .object({
+    id: idSchema,
+    title: z.string().max(300),
+    url: z.string().max(2_000),
+  })
+  .strict();
+export type PreviewTab = z.infer<typeof previewTabSchema>;
 export const previewFrameSchema = z
   .object({
     sequence: z.number().int().positive(),
@@ -74,6 +161,8 @@ export const previewFrameSchema = z
     height: z.number().positive(),
     url: z.string().max(2_000),
     title: z.string().max(300),
+    tabs: z.array(previewTabSchema).max(20),
+    activeTabId: idSchema,
   })
   .strict();
 export type PreviewFrame = z.infer<typeof previewFrameSchema>;
@@ -130,6 +219,18 @@ export const BrowserAutomation = defineService(
       output: previewOutputSchema,
       alias: "preview",
     }),
+    input: method({
+      ...using,
+      input: inputSchema,
+      output: z.null(),
+      alias: "input",
+    }),
+    openForThread: method({
+      ...using,
+      input: z.object({ threadId: idSchema }).strict(),
+      output: sessionSchema,
+      alias: "openForThread",
+    }),
     stop: method({
       ...using,
       input: ownedSchema,
@@ -169,6 +270,7 @@ export const BrowserHost = defineService(
           sessionId: sessionIdSchema,
           chromePort: chromePortSchema.optional(),
           connectionUrl: z.string().url().optional(),
+          profile: profileSchema.optional(),
           expiresAt: z.number().int(),
           idleTimeoutMs: z.number().int().positive(),
         })
@@ -200,6 +302,12 @@ export const BrowserHost = defineService(
         })
         .strict(),
       output: z.object({ frame: previewFrameSchema.nullable() }).strict(),
+    }),
+    input: method({
+      input: z
+        .object({ sessionId: sessionIdSchema, actions: viewerActionsSchema })
+        .strict(),
+      output: z.null(),
     }),
     close: method({
       input: z.object({ sessionId: sessionIdSchema }).strict(),
