@@ -1,18 +1,33 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { fakeService } from "@get-bb/plugin/testing";
+import {
+  experimental_makeActionContext,
+  fakeService,
+} from "@get-bb/plugin/testing";
 import { loadPluginApp, renderSlot } from "@get-bb/plugin/testing/app";
 import {
   BrowserAutomation,
   type PreviewFrame,
   type Session,
+  type ViewerAction,
 } from "./contracts.js";
 import { closeLightbox } from "./lightbox-store.js";
 
 const app = await loadPluginApp(() => import("./app"));
 const directive = app.messageDirectives[0]!;
 const overlay = app.appOverlays[0]!;
+type Tab = (typeof app.tabs)[number];
+const tab = app.tabs.find(
+  (
+    registration,
+  ): registration is Extract<
+    Tab,
+    { context: { kind: "thread" }; availability: "action" }
+  > =>
+    registration.context.kind === "thread" &&
+    registration.availability === "action",
+)!;
 
 afterEach(() => {
   cleanup();
@@ -170,5 +185,166 @@ describe("expanded browser preview", () => {
       timeout: 3_000,
     });
     expect(lightbox.getByRole("dialog").querySelector("img")).toBeTruthy();
+  });
+});
+
+describe("remote browser side panel", () => {
+  const tabProps = { threadId: "thr_1", environment: null, params: null };
+  const inputBatches = (slot: {
+    rpcCalls: { method: string; input: unknown }[];
+  }) =>
+    slot.rpcCalls
+      .filter((call) => call.method === "svc.browser-automation.input")
+      .map((call) => {
+        const input = call.input as {
+          sessionId: string;
+          actions: ViewerAction[];
+        };
+        expect(input.sessionId).toBe(session.id);
+        return input.actions;
+      });
+  const renderViewer = async (input: () => null | Promise<null>) => {
+    let polls = 0;
+    const slot = renderSlot(tab, tabProps, {
+      services: [
+        fakeService(BrowserAutomation, {
+          list: () => [session],
+          preview: () => {
+            polls += 1;
+            return polls === 1 ? { session, frame: frame(1) } : hang();
+          },
+          input,
+        }),
+      ],
+    });
+    const image = await slot.findByAltText("Live view of Cart");
+    vi.spyOn(image, "getBoundingClientRect").mockReturnValue(
+      DOMRect.fromRect({ x: 10, y: 20, width: 640, height: 400 }),
+    );
+    const surface = slot.getByRole("application");
+    return { slot, surface };
+  };
+  const pointer = (clientX: number, clientY: number) => ({
+    clientX,
+    clientY,
+    button: 0,
+    pointerId: 1,
+  });
+
+  it("starts a browser for the thread from the empty state", async () => {
+    let finishStart!: (session: Session) => void;
+    const slot = renderSlot(tab, tabProps, {
+      services: [
+        fakeService(BrowserAutomation, {
+          list: () => [],
+          openForThread: () =>
+            new Promise<Session>((resolve) => {
+              finishStart = resolve;
+            }),
+          preview: hang,
+        }),
+      ],
+    });
+    fireEvent.click(await slot.findByRole("button", { name: "Start browser" }));
+    expect(await slot.findByText("Starting browser…")).toBeTruthy();
+    expect(
+      slot.rpcCalls.filter(
+        (call) => call.method === "svc.browser-automation.openForThread",
+      ),
+    ).toEqual([
+      {
+        method: "svc.browser-automation.openForThread",
+        input: { threadId: "thr_1" },
+      },
+    ]);
+    act(() => finishStart(session));
+    expect(
+      await slot.findByRole("toolbar", { name: "Browser controls" }),
+    ).toBeTruthy();
+  });
+
+  it("starts the browser when launched from the panel menu", async () => {
+    const context = experimental_makeActionContext({
+      panel: { ...experimental_makeActionContext().panel, openTab: () => true },
+    });
+    await tab.run?.({ ...context, ...tabProps });
+    const slot = renderSlot(tab, tabProps, {
+      services: [
+        fakeService(BrowserAutomation, {
+          list: () => [],
+          openForThread: () => session,
+          preview: hang,
+        }),
+      ],
+    });
+    await waitFor(() =>
+      expect(slot.rpcCalls.map((call) => call.method)).toContain(
+        "svc.browser-automation.openForThread",
+      ),
+    );
+  });
+
+  it("clicks the remote page at the point under the pointer, ignoring letterboxing", async () => {
+    const { slot, surface } = await renderViewer(() => null);
+    fireEvent.pointerDown(surface, pointer(110, 110));
+    fireEvent.pointerUp(surface, pointer(110, 110));
+    await waitFor(() => expect(inputBatches(slot).flat()).toHaveLength(2));
+    expect(inputBatches(slot).flat()).toEqual([
+      expect.objectContaining({ event: "down", x: 200, y: 100, clickCount: 1 }),
+      expect.objectContaining({ event: "up", x: 200, y: 100, clickCount: 1 }),
+    ]);
+    fireEvent.pointerDown(surface, pointer(15, 30));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(inputBatches(slot).flat()).toHaveLength(2);
+  });
+
+  it("keeps one input request in flight and coalesces moves behind it", async () => {
+    const replies: (() => void)[] = [];
+    const { slot, surface } = await renderViewer(
+      () =>
+        new Promise<null>((resolve) => {
+          replies.push(() => resolve(null));
+        }),
+    );
+    fireEvent.pointerDown(surface, pointer(110, 110));
+    await waitFor(() => expect(inputBatches(slot)).toHaveLength(1));
+    for (const x of [120, 130, 140])
+      fireEvent.pointerMove(surface, pointer(x, 110));
+    fireEvent.pointerUp(surface, pointer(140, 110));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(inputBatches(slot)).toHaveLength(1);
+    act(() => replies[0]!());
+    await waitFor(() => expect(inputBatches(slot)).toHaveLength(2));
+    expect(inputBatches(slot)[1]).toEqual([
+      expect.objectContaining({ event: "move", x: 260, button: "left" }),
+      expect.objectContaining({ event: "up", x: 260 }),
+    ]);
+  });
+
+  it("opens from the chat card's side panel button", async () => {
+    const openTab = vi.fn(() => true);
+    const card = renderSlot(directive, props(), {
+      services: [
+        fakeService(BrowserAutomation, {
+          preview: () => ({ session, frame: frame(1) }),
+        }),
+      ],
+      experimental_panel: { openTab },
+    });
+    fireEvent.click(
+      await card.findByRole("button", { name: "Open in side panel" }),
+    );
+    expect(card.experimental_panelCalls).toEqual([
+      {
+        method: "openTab",
+        options: {
+          tab: {
+            id: "remote-browser",
+            context: { kind: "thread" },
+            availability: "action",
+          },
+        },
+      },
+    ]);
   });
 });
