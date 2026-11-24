@@ -2,6 +2,7 @@ import {
   Agents,
   Background,
   Cli,
+  Environments,
   Files,
   Hosts,
   People,
@@ -21,7 +22,9 @@ import { z } from "zod";
 import {
   BrowserAutomation,
   BrowserHost,
+  DEFAULT_PROFILE,
   idSchema,
+  inputSchema,
   listSchema,
   openSchema,
   outputSchema,
@@ -58,7 +61,9 @@ const desktopSchema = z
   .strict();
 const recordSchema = z
   .object({
-    session: sessionSchema,
+    session: sessionSchema.extend({
+      profile: sessionSchema.shape.profile.default(null),
+    }),
     desktop: desktopSchema.nullable(),
     lastUsed: z.number(),
     cleanupPending: z.boolean(),
@@ -84,6 +89,7 @@ const inject = [
   BrowserHost,
   Cli,
   DesktopBrowsers,
+  Environments,
   Files,
   Hosts,
   People,
@@ -310,6 +316,10 @@ async function browserAutomation(
       threadId: input.threadId,
       hostId: input.selection.hostId,
       backend: input.selection.backend,
+      profile:
+        input.selection.backend === "local"
+          ? (input.selection.profile ?? null)
+          : null,
       state: "ready",
       createdAt: now,
       expiresAt: now + idleTimeoutMs,
@@ -404,6 +414,7 @@ async function browserAutomation(
         {
           sessionId: session.id,
           ...(connectionUrl === undefined ? {} : { connectionUrl }),
+          ...(session.profile === null ? {} : { profile: session.profile }),
           expiresAt: hardDeadline(session),
           idleTimeoutMs,
         },
@@ -499,17 +510,18 @@ async function browserAutomation(
       if (current?.session.state === "ready") await touch(current);
     }
   }
+  const viewable = (session: Session) =>
+    session.backend === "local" &&
+    session.state === "ready" &&
+    Date.now() < session.expiresAt;
   async function preview(
     input: z.output<typeof previewSchema>,
     signal: AbortSignal,
   ): Promise<PreviewOutput> {
-    const { session } = await owned(input.threadId, input.sessionId);
-    if (
-      session.backend !== "local" ||
-      session.state !== "ready" ||
-      Date.now() >= session.expiresAt
-    )
-      return { session, frame: null };
+    const record = await owned(input.threadId, input.sessionId);
+    const { session } = record;
+    if (!viewable(session)) return { session, frame: null };
+    if (input.size === "full") await touch(record);
     const { frame } = await host.preview(
       session.hostId,
       {
@@ -521,6 +533,63 @@ async function browserAutomation(
       { signal },
     );
     return { session, frame };
+  }
+  async function input(
+    request: z.output<typeof inputSchema>,
+    signal: AbortSignal,
+  ): Promise<null> {
+    const record = await owned(request.threadId, request.sessionId);
+    if (!viewable(record.session))
+      throw new Error(
+        "Session is not a ready local browser; open a new session",
+      );
+    await touch(record);
+    return host.input(
+      record.session.hostId,
+      { sessionId: request.sessionId, actions: request.actions },
+      { signal },
+    );
+  }
+  const openingForThread = new Map<string, Promise<Session>>();
+  async function threadHost(threadId: string) {
+    const { environmentId } = await ctx.threads.get(threadId);
+    const hostId =
+      environmentId === null
+        ? null
+        : (await ctx.environments.get(environmentId)).hostId;
+    if (!hostId)
+      throw new Error(
+        "This thread has no environment host; open a browser with the CLI",
+      );
+    return hostId;
+  }
+  function openForThread(threadId: string, signal: AbortSignal) {
+    const inFlight = openingForThread.get(threadId);
+    if (inFlight) return inFlight;
+    const reusable = [...active.values()]
+      .map((record) => record.session)
+      .filter(
+        (session) =>
+          session.threadId === threadId &&
+          viewable(session) &&
+          Date.now() < hardDeadline(session),
+      )
+      .sort((a, b) => b.createdAt - a.createdAt)[0];
+    if (reusable) return Promise.resolve(reusable);
+    const work = (async () =>
+      open(
+        {
+          threadId,
+          selection: {
+            backend: "local",
+            hostId: await threadHost(threadId),
+            profile: DEFAULT_PROFILE,
+          },
+        },
+        signal,
+      ))().finally(() => openingForThread.delete(threadId));
+    openingForThread.set(threadId, work);
+    return work;
   }
   function handlers(signal: AbortSignal) {
     return {
@@ -555,7 +624,9 @@ async function browserAutomation(
           },
           signal,
         ),
-      preview: (input) => preview(input, signal),
+      preview: (request) => preview(request, signal),
+      input: (request) => input(request, signal),
+      openForThread: ({ threadId }) => openForThread(threadId, signal),
       stop: async (input) => stop(await owned(input.threadId, input.sessionId)),
       close: async (input) =>
         finish(await owned(input.threadId, input.sessionId), "closed"),
@@ -596,7 +667,7 @@ async function browserAutomation(
     tools: [],
     skills: ["browser-automation"],
     instructions:
-      "When `bb browser-automation open` returns a previewDirective, copy it into your next response exactly once as a standalone line before you continue working. Do not wrap it in backticks or a code fence, and do not invent or edit the session ID. The directive shows the user a live view of that headless browser in BB chat. Desktop sessions return no directive.",
+      "Before opening a browser, run `bb browser-automation list`; if this thread already has a ready local session, possibly opened by the user from the side panel, reuse it. Open local sessions with `--profile default` to share the browser the user signs in to from the side panel. When `bb browser-automation open` returns a previewDirective, copy it into your next response exactly once as a standalone line before you continue working. Do not wrap it in backticks or a code fence, and do not invent or edit the session ID. The directive shows the user a live view of that headless browser in BB chat. Desktop sessions return no directive.",
   }));
   async function executeCli(request: BrowserCliRequest, context: CliContext) {
     try {
@@ -670,6 +741,8 @@ async function browserAutomation(
                   height: previewed.data.frame.height,
                   url: previewed.data.frame.url,
                   title: previewed.data.frame.title,
+                  activeTabId: previewed.data.frame.activeTabId,
+                  tabs: previewed.data.frame.tabs,
                   bytes: Buffer.byteLength(previewed.data.frame.data, "base64"),
                 },
               }
