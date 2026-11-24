@@ -229,6 +229,7 @@ try {
   assert.equal(attachedBrowser.alive(), true);
   const approved = await createRuntime(
     { ...args, chromePort: Number(port) },
+    undefined,
     (home, selectedPort, signal) => {
       assert.equal(selectedPort, Number(port));
       return serveChrome(home, new WebSocket(connectionUrl), signal);
