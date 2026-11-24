@@ -159,7 +159,7 @@ export function createHostEntry(
     ctx: HostContext,
     call: HostCall,
     signal: AbortSignal,
-    connectionUrl: string | undefined,
+    browser: { connectionUrl?: string; profile?: string },
   ) {
     const attached = await attachRuntime(ctx, call);
     let runtime: ResolvedRuntime;
@@ -172,7 +172,8 @@ export function createHostEntry(
     return factory({
       ...ctx.paths,
       runtime,
-      connectionUrl,
+      connectionUrl: browser.connectionUrl,
+      profile: browser.profile,
       signal,
     });
   }
@@ -234,6 +235,8 @@ export function createHostEntry(
             throw new Error("Session already closed");
           if (sessions.size >= 32)
             throw new Error("Host browser session limit reached");
+          if (input.connectionUrl !== undefined && input.profile !== undefined)
+            throw new Error("A desktop connection cannot use a host profile");
           const abort = new AbortController();
           const signal = AbortSignal.any([
             call.signal,
@@ -241,7 +244,7 @@ export function createHostEntry(
             abort.signal,
           ]);
           const session: Session = {
-            runtime: start(ctx, call, signal, input.connectionUrl),
+            runtime: start(ctx, call, signal, input),
             abort,
             lease: call.retainWorker(),
             expiresAt: input.expiresAt,
@@ -289,6 +292,7 @@ export function createHostEntry(
             throw new Error(
               "Live preview is available only for local headless sessions",
             );
+          if (input.size === "full") session.lastUsed = Date.now();
           return {
             frame: await runtime.preview.next(
               input.afterSequence,
@@ -297,6 +301,20 @@ export function createHostEntry(
               input.size,
             ),
           };
+        },
+        async input(input, call) {
+          const session = await available(input.sessionId);
+          const runtime = await session.runtime;
+          if (!runtime.preview)
+            throw new Error(
+              "Viewer input is available only for local headless sessions",
+            );
+          session.lastUsed = Date.now();
+          await runtime.preview.input(
+            input.actions,
+            AbortSignal.any([call.signal, ctx.signal, session.abort.signal]),
+          );
+          return null;
         },
         async close({ sessionId }) {
           await close(sessionId);
