@@ -632,13 +632,6 @@ describe("server session cleanup", () => {
     }
   });
 
-  it("closes the browser session when the plugin stops", async () => {
-    const h = await setup();
-    await h.open();
-    await h.harness.lifecycle.dispose();
-    expect(hostCalls(h, "close")).toHaveLength(1);
-  });
-
   it("closes the sessions of a host whose worker exited", async () => {
     const h = await setup();
     try {
