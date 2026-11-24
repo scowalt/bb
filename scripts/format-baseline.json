@@ -132,7 +132,6 @@
   "plugins/bb-guide/skills/bb-plugin-authoring/references/frontend-registration.md",
   "plugins/bb-guide/skills/bb-plugin-authoring/references/frontend-thread-context-card.md",
   "plugins/bb-guide/skills/bb-plugin-authoring/references/frontend-thread-list.md",
-  "plugins/browser-automation/host.test.ts",
   "plugins/connect/sections.tsx",
   "plugins/docs/app.tsx",
   "plugins/environment-modal-sandbox/providers/modal/backend.ts",
