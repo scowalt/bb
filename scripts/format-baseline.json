@@ -146,7 +146,6 @@
   "plugins/bb-guide/skills/bb-plugin-authoring/references/frontend-thread-context-card.md",
   "plugins/bb-guide/skills/bb-plugin-authoring/references/frontend-thread-list.md",
   "plugins/bb-guide/skills/bb-plugin-authoring/references/git-reads.md",
-  "plugins/browser-automation/host.test.ts",
   "plugins/connect/sections.tsx",
   "plugins/docs/app.tsx",
   "plugins/docs/markdown-blocks.test.ts",
