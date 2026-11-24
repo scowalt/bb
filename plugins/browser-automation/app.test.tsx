@@ -30,7 +30,6 @@ const session: Session = {
   id: "1a12a3f1-12de-4fbb-a011-df0905678757",
   threadId: "thr_1",
   hostId: "host",
-  backend: "local",
   profile: "default",
   state: "ready",
   createdAt: 1,
