@@ -6,7 +6,7 @@
 - Limits and timeouts
 - Expiry
 - Stop, close, and failures
-- Tabs and focus
+- Tabs and the live view
 - Fetch an image from another machine
 - Runtime install
 
@@ -28,7 +28,7 @@ Don't try another endpoint or backend.
 `browser.getPage("main")` uses a new background window in the running profile.
 It shares that profile's site state. Only pages created through the session
 are available, not existing tabs or popups. Stay on the requested site; don't
-read unrelated tabs or profile data. There is no preview or `--tab`.
+read unrelated tabs or profile data. There is no preview.
 `stop`, `close` and expiry disconnect without closing Chrome or its pages.
 Close the BB session promptly and remind the user they can turn debugging off.
 
@@ -47,36 +47,31 @@ Close the BB session promptly and remind the user they can turn debugging off.
 ## Expiry
 
 `run`, `pages`, and `screenshot` extend a session to 30 minutes after they start
-and finish, up to eight hours from creation. `list` and the live preview do not
-extend it. An active script counts as in use, but the eight-hour deadline still
-stops it.
+and finish, up to eight hours from creation. The full-size viewer and the user's
+input in it extend it too. `list` and thumbnail previews do not. An active script
+counts as in use, but the eight-hour deadline still stops it.
 
-Desktop and approved Chrome sessions end at most 30 minutes after creation.
+Approved Chrome sessions end at most 30 minutes after creation.
 
 ## Stop, close, and failures
 
-- `stop` cancels running and queued work and releases a desktop tab. Cancelling
-  a run or hitting its timeout also ends the session; open a new one to go on.
-- `close` also closes headless Chrome or the desktop tabs the session opened. It leaves a
-  tab you took over with `--tab`, and every tab the user got through `stop` or
-  **Take over**.
+- `stop` cancels running and queued work. Cancelling a run or hitting its timeout
+  also ends the session; open a new one to go on.
+- `close` on a temporary session also closes its Chrome. On a profile session it
+  closes only the named pages the session opened: the browser keeps running for
+  other sessions on that profile, and the last one to close saves its tabs and
+  cookies. On an approved Chrome session it only disconnects.
 - With `--json`, a failure prints
   `{"ok":false,"error":{"code","message","hint"}}` on stdout.
   `session_unavailable` means the session stopped, expired, or was cancelled or
   timed out.
 
-## Tabs and focus
+## Tabs and the live view
 
-- `pages` lists the session's persistent pages. A foreground tab that a
-  controlled desktop page opens joins the session and keeps `window.opener`. A
-  tab that closes itself doesn't end the session.
-- Starting desktop control opens the side panel and selects the tab only if its
-  thread is already focused. Automation never switches threads or brings the
-  window forward. A controlled tab never takes keyboard focus; the user presses
-  **Take over** to type in it.
+- `pages` lists the session's persistent pages.
 - `bb browser-automation preview <session-id> --json` reports the live frame's
-  `url`, `title`, size, and `sequence` without the image. Use `screenshot` to
-  see the page.
+  `url`, `title`, size, `sequence`, open `tabs`, and `activeTabId` without the
+  image. Use `screenshot` to see the page.
 
 ## Fetch an image from another machine
 
@@ -105,6 +100,6 @@ browser's machine.
 The first `open` on a machine installs the pinned `dev-browser` npm release into
 the plugin's own storage there and verifies its provenance and digest. It needs
 npm, network access, and Chrome, and can take a minute. Later opens work
-offline. Headless Chrome runs with `--no-sandbox`; attaching to desktop or approved Chrome
-doesn't change that browser's flags. The plugin README documents the pin and
-Chrome setup.
+offline. The remote browser runs with `--no-sandbox`, which disables its sandbox;
+attaching to approved Chrome doesn't change that browser's flags. The plugin
+README documents the pin and Chrome setup.
