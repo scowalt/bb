@@ -284,7 +284,9 @@ describe("CLI boundaries", () => {
       "run, pages, and screenshot renew expiry to 30 minutes",
     );
     expect(top.stdout).toContain("capped at 8 hours from creation");
-    expect(top.stdout).toContain("list and live preview do not renew expiry");
+    expect(top.stdout).toContain(
+      "list and thumbnail previews do not renew expiry; the full-size viewer and its input do",
+    );
 
     const runHelp = await invoke(["run", "--help"]);
     expect(runHelp.exitCode).toBe(0);
