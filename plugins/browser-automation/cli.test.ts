@@ -5,7 +5,11 @@ import {
   createBrowserAutomationCli,
   type BrowserCliRequest,
 } from "./cli.js";
-import { previewSchema, runSchema, selectionSchema } from "./contracts.js";
+import {
+  chromeSelectionSchema,
+  previewSchema,
+  runSchema,
+} from "./contracts.js";
 
 const id = "1a12a3f1-12de-4fbb-a011-df0905678757";
 
@@ -33,43 +37,37 @@ function cli() {
 }
 
 describe("CLI boundaries", () => {
-  it("requires explicit backend, host, and headless selection", async () => {
+  it("opens the default profile on the thread's host unless told otherwise", async () => {
     const { invoke, requestFor, execute } = cli();
-    const missingHeadless = await invoke([
-      "open",
-      "--backend",
-      "local",
-      "--machine",
-      "host",
-    ]);
-    expect(missingHeadless.exitCode).toBe(1);
-    expect(missingHeadless.stderr).toContain("--headless");
-
-    const request = await requestFor([
-      "open",
-      "--backend",
-      "local",
-      "--machine",
-      "host",
-      "--headless",
-    ]);
-    expect(request.input.selection).toEqual({
-      backend: "local",
-      hostId: "host",
+    expect((await requestFor(["open"])).input).toEqual({
+      threadId: "thread",
+      profile: "default",
+    });
+    expect(
+      (await requestFor(["open", "--machine", "host", "--profile", "work"]))
+        .input,
+    ).toEqual({ threadId: "thread", hostId: "host", profile: "work" });
+    expect((await requestFor(["open", "--temporary"])).input).toEqual({
+      threadId: "thread",
+      profile: null,
     });
 
-    const badBackend = await invoke(["open", "--backend", "cloud"]);
-    expect(badBackend.exitCode).toBe(1);
-    expect(badBackend.stderr).toContain(
-      "invalid value 'cloud' for --backend. Expected one of: desktop, local, chrome",
+    const both = await invoke(["open", "--temporary", "--profile", "work"]);
+    expect(both.exitCode).toBe(1);
+    expect(both.stderr).toContain(
+      "--profile and --temporary cannot be combined",
     );
 
-    const missingMachine = await invoke(["open", "--backend", "desktop"]);
-    expect(missingMachine.exitCode).toBe(1);
-    expect(missingMachine.stderr).toContain(
-      "missing required options: --machine",
+    const badProfile = await invoke(["open", "--profile", "Bad Name"]);
+    expect(badProfile.exitCode).toBe(1);
+    expect(badProfile.stderr).toContain("Profile names");
+
+    const oldBackend = await invoke(["open", "--backend", "desktop"]);
+    expect(oldBackend.exitCode).toBe(1);
+    expect(oldBackend.stderr).toContain(
+      "invalid value 'desktop' for --backend. Expected one of: local, chrome",
     );
-    expect(execute).toHaveBeenCalledTimes(1);
+    expect(execute).toHaveBeenCalledTimes(3);
   });
 
   it("requires an explicit machine and loopback port for user-approved Chrome", async () => {
@@ -84,28 +82,11 @@ describe("CLI boundaries", () => {
         "--port",
         value,
       ]),
-      ...[["--headless"], ["--desktop", "id"], ["--tab", "tab"]].map(
+      ...[["--temporary"], ["--profile", "work"], ["--tab", "tab"]].map(
         (flags) => [...args, ...port, ...flags],
       ),
-      [
-        "open",
-        "--backend",
-        "local",
-        "--machine",
-        "host",
-        "--headless",
-        ...port,
-      ],
-      [
-        "open",
-        "--backend",
-        "desktop",
-        "--machine",
-        "host",
-        "--desktop",
-        "id",
-        ...port,
-      ],
+      ["open", "--machine", "host", ...port],
+      ["open", "--backend", "local", "--machine", "host", ...port],
     ])
       expect((await invoke(argv)).exitCode, argv.join(" ")).toBe(1);
     expect(execute).not.toHaveBeenCalled();
@@ -124,14 +105,15 @@ describe("CLI boundaries", () => {
       { tabId: "other" },
     ])
       expect(
-        selectionSchema.safeParse({ ...input.selection, ...override }).success,
+        chromeSelectionSchema.safeParse({ ...input.selection, ...override })
+          .success,
       ).toBe(false);
   });
 
   it("rejects ignored flags and both script sources", async () => {
     const { invoke, execute } = cli();
-    const unknownFlag = await invoke(["list", "--headless"]);
-    expect(unknownFlag.stderr).toContain("unknown option '--headless'");
+    const unknownFlag = await invoke(["list", "--profile", "default"]);
+    expect(unknownFlag.stderr).toContain("unknown option '--profile'");
 
     const bothScripts = await invoke([
       "run",

@@ -12,6 +12,11 @@ const runtime: ResolvedRuntime = {
   source: "release",
 };
 const resolver = async () => runtime;
+const idlePreview: RuntimeSession["preview"] = {
+  next: async () => null,
+  input: async () => {},
+  close() {},
+};
 
 const open = (sessionId: string) => ({
   sessionId,
@@ -19,7 +24,7 @@ const open = (sessionId: string) => ({
   idleTimeoutMs: 30_000,
 });
 describe("host runtime preparation", () => {
-  it("keeps Chrome attachment distinct from launch and desktop connections", async () => {
+  it("keeps Chrome attachment distinct from launched profiles", async () => {
     const factory = vi
       .fn()
       .mockResolvedValue({ close: async () => {}, preview: null });
@@ -30,7 +35,7 @@ describe("host runtime preparation", () => {
         service.open({
           ...open(randomUUID()),
           chromePort: 9222,
-          connectionUrl: "ws://127.0.0.1:9999",
+          profile: "default",
         }),
       ).rejects.toThrow();
       await expect(
@@ -39,7 +44,7 @@ describe("host runtime preparation", () => {
       expect(factory).not.toHaveBeenCalled();
       await service.open({ ...open(randomUUID()), chromePort: 9222 });
       expect(factory).toHaveBeenCalledWith(
-        expect.objectContaining({ chromePort: 9222, connectionUrl: undefined }),
+        expect.objectContaining({ chromePort: 9222, profile: undefined }),
       );
     } finally {
       await harness.stop();
@@ -59,7 +64,7 @@ describe("host runtime preparation", () => {
     );
     const factory = vi.fn(async (): Promise<RuntimeSession> => ({
       close: async () => {},
-      preview: null,
+      preview: idlePreview,
       run: async () => {
         throw new Error("unused");
       },
@@ -165,7 +170,7 @@ describe("host session lifetime", () => {
       createHostEntry(
         async () => ({
           close,
-          preview: null,
+          preview: idlePreview,
           run: async () => {
             await vi.advanceTimersByTimeAsync(2 * 60_000);
             return output;
@@ -257,7 +262,7 @@ describe("host session lifetime", () => {
       createHostEntry(
         async () => ({
           close,
-          preview: null,
+          preview: idlePreview,
           run: async (_script, _timeout, signal) =>
             new Promise((_resolve, reject) => {
               started();
@@ -322,7 +327,7 @@ describe("host session lifetime", () => {
       createHostEntry(
         async () => ({
           close,
-          preview: null,
+          preview: idlePreview,
           run: async (_script, _timeout, signal) =>
             new Promise((_resolve, reject) => {
               signal.addEventListener(
@@ -366,7 +371,7 @@ describe("host session lifetime", () => {
       .mockResolvedValueOnce(undefined);
     const harness = startHost(
       createHostEntry(
-        async () => ({ close, preview: null, run: vi.fn() }),
+        async () => ({ close, preview: idlePreview, run: vi.fn() }),
         resolver,
       ),
     );
@@ -406,7 +411,7 @@ describe("host session lifetime", () => {
       expect(factory.mock.calls[0]![0].signal.aborted).toBe(true),
     );
     const close = vi.fn(async () => {});
-    finishStartup({ close, preview: null, run: vi.fn() });
+    finishStartup({ close, preview: idlePreview, run: vi.fn() });
     await closing;
     await rejected;
     expect(close).toHaveBeenCalledOnce();
@@ -536,31 +541,23 @@ describe("host live preview", () => {
     expect(input).toHaveBeenLastCalledWith(actions, expect.any(AbortSignal));
     await harness.stop();
   });
-  it("passes a profile to the runtime and refuses a profile with a desktop connection", async () => {
+  it("passes the profile to the runtime", async () => {
     const factory = vi.fn(async (): Promise<RuntimeSession> => ({
       close: async () => {},
-      preview: null,
+      preview: idlePreview,
       run: async () => ({ text: "", images: [], exitCode: 0 }),
     }));
     const harness = startHost(createHostEntry(factory, resolver));
-    await expect(
-      harness.service(BrowserHost).open({
-        ...open(randomUUID()),
-        connectionUrl: "ws://127.0.0.1:9/devtools/browser/x",
-        profile: "default",
-      }),
-    ).rejects.toThrow("cannot use a host profile");
     await harness.service(BrowserHost).open({
       ...open(randomUUID()),
       profile: "work",
     });
-    expect(factory).toHaveBeenCalledOnce();
     expect(factory).toHaveBeenCalledWith(
-      expect.objectContaining({ profile: "work", connectionUrl: undefined }),
+      expect.objectContaining({ profile: "work" }),
     );
     await harness.stop();
   });
-  it("refuses sessions attached to a desktop browser and cancels waits on close", async () => {
+  it("cancels preview waits on close", async () => {
     const waiting = vi.fn(
       (_after: number, _wait: number, signal: AbortSignal) =>
         new Promise<null>((_resolve, reject) => {
@@ -569,35 +566,14 @@ describe("host live preview", () => {
           });
         }),
     );
-    const factory = vi
-      .fn()
-      .mockResolvedValueOnce({ close: async () => {}, preview: null })
-      .mockResolvedValueOnce({
-        close: async () => {},
-        preview: { next: waiting, input: vi.fn(), close() {} },
-      });
+    const factory = vi.fn(async (): Promise<RuntimeSession> => ({
+      close: async () => {},
+      preview: { next: waiting, input: vi.fn(), close() {} },
+      run: vi.fn(),
+    }));
     const harness = startHost(createHostEntry(factory, resolver));
-    const desktop = randomUUID(),
-      local = randomUUID();
-    await harness.service(BrowserHost).open({
-      ...open(desktop),
-      connectionUrl: "ws://127.0.0.1:9/devtools/browser/x",
-    });
+    const local = randomUUID();
     await harness.service(BrowserHost).open(open(local));
-    await expect(
-      harness.service(BrowserHost).preview({
-        sessionId: desktop,
-        afterSequence: 0,
-        waitMs: 0,
-        size: "thumbnail",
-      }),
-    ).rejects.toThrow("local headless");
-    await expect(
-      harness.service(BrowserHost).input({
-        sessionId: desktop,
-        actions: [{ type: "reload" }],
-      }),
-    ).rejects.toThrow("local headless");
     const pending = harness.service(BrowserHost).preview({
       sessionId: local,
       afterSequence: 0,

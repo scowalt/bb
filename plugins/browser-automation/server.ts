@@ -9,7 +9,6 @@ import {
   Storage,
   Threads,
   type Implementation,
-  DesktopBrowsers,
 } from "@get-bb/plugin";
 import {
   definePlugin,
@@ -46,31 +45,25 @@ import {
 } from "./cli.js";
 import { previewDirective } from "./preview-directive.js";
 
-const desktopSchema = z
-  .object({
-    hostId: z.string(),
-    instanceId: z.string(),
-    generation: z.string(),
-    threadId: z.string(),
-    leaseId: z.string(),
-    tabId: z.string(),
-    owned: z.boolean(),
-    leasedTabIds: z.array(z.string()),
-    released: z.boolean().default(false),
-  })
-  .strict();
 const recordSchema = z
   .object({
-    session: sessionSchema.extend({
-      profile: sessionSchema.shape.profile.default(null),
-    }),
-    desktop: desktopSchema.nullable(),
+    session: sessionSchema,
     lastUsed: z.number(),
     cleanupPending: z.boolean(),
   })
   .strict();
 type RecordEntry = z.infer<typeof recordSchema>;
-type DesktopTarget = z.infer<typeof desktopSchema>;
+const legacyRecordSchema = z
+  .object({
+    session: sessionSchema.extend({
+      backend: z.enum(["desktop", "local", "chrome"]).default("local"),
+      profile: sessionSchema.shape.profile.default(null),
+    }),
+    desktop: z.unknown().optional(),
+    lastUsed: z.number(),
+    cleanupPending: z.boolean(),
+  })
+  .strict();
 const idleTimeoutMs = 30 * 60_000;
 const maxLifetimeMs = 8 * 60 * 60_000;
 const hardDeadline = (session: Session) =>
@@ -88,7 +81,6 @@ const inject = [
   Background,
   BrowserHost,
   Cli,
-  DesktopBrowsers,
   Environments,
   Files,
   Hosts,
@@ -104,7 +96,6 @@ async function browserAutomation(
   ctx: ServerContext<typeof inject, typeof provides>,
 ) {
   const host = ctx.browserAutomationHost;
-  const desktop = ctx.desktopBrowsers;
   const active = new Map<string, RecordEntry>();
   const busy = new Map<string, number>();
   const pending = new Set<Promise<void>>();
@@ -113,29 +104,12 @@ async function browserAutomation(
     { state: "stopped" | "closed"; work: Promise<Session> }
   >();
   const opening = new Map<string, AbortController>();
-  const subscriptions = new Map<string, { dispose(): void }>();
   const threadLifecycles = new Map<string, AbortController>();
   const save = (record: RecordEntry) =>
     ctx.storage.kv.set(
       keyFor(record.session.threadId, record.session.id),
       record,
     );
-  function trackLeasedTabs(
-    target: DesktopTarget,
-    tabs: Array<{ tabId: string; control: { leaseId: string } | null }>,
-  ) {
-    const added = tabs.filter(
-      (tab) =>
-        tab.control?.leaseId === target.leaseId &&
-        !target.leasedTabIds.includes(tab.tabId),
-    );
-    target.leasedTabIds.push(...added.map((tab) => tab.tabId));
-    return added.length > 0;
-  }
-  function leaveTabsOpen(target: DesktopTarget) {
-    target.owned = false;
-    target.leasedTabIds = [];
-  }
   async function owned(threadId: string, sessionId: string) {
     const record = recordSchema.parse(
       await ctx.storage.kv.get(keyFor(threadId, sessionId)),
@@ -143,50 +117,6 @@ async function browserAutomation(
     if (record.session.threadId !== threadId || record.session.id !== sessionId)
       throw new Error("Session does not belong to this thread");
     return active.get(sessionId) ?? record;
-  }
-  async function releaseDesktop(
-    { session }: RecordEntry,
-    target: DesktopTarget,
-    state: "stopped" | "closed",
-  ): Promise<PromiseSettledResult<unknown>[]> {
-    const scope = {
-      hostId: target.hostId,
-      instanceId: target.instanceId,
-      generation: target.generation,
-      threadId: target.threadId,
-    };
-    await desktop.listTabs(scope).then(
-      ({ tabs }) => {
-        trackLeasedTabs(target, tabs);
-        const takenOver =
-          !target.released &&
-          Date.now() < hardDeadline(session) &&
-          !tabs.some((tab) => tab.control?.leaseId === target.leaseId);
-        if (takenOver) leaveTabsOpen(target);
-      },
-      () => {},
-    );
-    const [release] = await Promise.allSettled([
-      desktop.releaseControl({ ...scope, leaseId: target.leaseId }),
-    ]);
-    target.released ||= release.status === "fulfilled";
-    const results: PromiseSettledResult<unknown>[] = [release];
-    const createdTabIds = new Set(target.leasedTabIds);
-    if (target.owned) createdTabIds.add(target.tabId);
-    else createdTabIds.delete(target.tabId);
-    if (state === "closed" && createdTabIds.size > 0)
-      results.push(
-        ...(await desktop.listTabs(scope).then(
-          ({ tabs }) =>
-            Promise.allSettled(
-              tabs
-                .filter((tab) => createdTabIds.has(tab.tabId))
-                .map((tab) => desktop.closeTab({ ...scope, tabId: tab.tabId })),
-            ),
-          (reason: unknown) => [{ status: "rejected" as const, reason }],
-        )),
-      );
-    return results;
   }
   async function finish(
     record: RecordEntry,
@@ -220,34 +150,26 @@ async function browserAutomation(
       opening.get(session.id)?.abort();
       if (state === "closed") active.delete(session.id);
       else active.set(session.id, record);
-      subscriptions.get(session.id)?.dispose();
-      subscriptions.delete(session.id);
       session.state = state;
       record.cleanupPending = true;
       await save(record);
-      const results = (
-        await Promise.all([
-          Promise.allSettled([
-            host.close(
-              session.hostId,
-              { sessionId: session.id },
-              { signal: AbortSignal.timeout(10_000) },
-            ),
-          ]),
-          record.desktop ? releaseDesktop(record, record.desktop, state) : [],
-        ])
-      ).flat();
-      const failures = results.flatMap((result) =>
-        result.status === "rejected" ? [result.reason] : [],
-      );
-      record.cleanupPending = failures.length > 0;
+      const failure = await host
+        .close(
+          session.hostId,
+          { sessionId: session.id },
+          { signal: AbortSignal.timeout(10_000) },
+        )
+        .then(
+          () => null,
+          (reason: unknown) => ({ reason }),
+        );
+      record.cleanupPending = failure !== null;
       await save(record);
-      if (failures.length > 0) {
-        const reasons = failures
-          .map((reason) =>
-            reason instanceof Error ? reason.message : String(reason),
-          )
-          .join("; ");
+      if (failure) {
+        const reasons =
+          failure.reason instanceof Error
+            ? failure.reason.message
+            : String(failure.reason);
         ctx.log.warn(
           `Browser Automation cleanup on host ${session.hostId} failed: ${reasons}`,
         );
@@ -264,29 +186,38 @@ async function browserAutomation(
       cleanup.delete(record.session.id);
     }
   }
-  async function stop(record: RecordEntry): Promise<Session> {
-    try {
-      return await finish(record, "stopped");
-    } finally {
-      if (record.desktop) {
-        leaveTabsOpen(record.desktop);
-        await save(record);
-      }
+  async function readStored(key: string): Promise<RecordEntry | null> {
+    const stored = await ctx.storage.kv.get(key);
+    const current = recordSchema.safeParse(stored);
+    if (current.success) return current.data;
+    const legacy = legacyRecordSchema.safeParse(stored);
+    if (!legacy.success) return null;
+    const { session, lastUsed, cleanupPending } = legacy.data;
+    const { backend } = session;
+    if (backend === "desktop") {
+      await ctx.storage.kv.delete(key);
+      return null;
     }
+    const record: RecordEntry = {
+      session: { ...session, backend },
+      lastUsed,
+      cleanupPending,
+    };
+    await ctx.storage.kv.set(key, record);
+    return record;
   }
   const unfinished: RecordEntry[] = [];
   for (const key of await ctx.storage.kv.list("sessions/")) {
-    const parsed = recordSchema.safeParse(await ctx.storage.kv.get(key));
-    if (!parsed.success) continue;
-    if (parsed.data.session.state === "closed" && !parsed.data.cleanupPending)
-      continue;
-    unfinished.push(parsed.data);
+    const record = await readStored(key);
+    if (!record) continue;
+    if (record.session.state === "closed" && !record.cleanupPending) continue;
+    unfinished.push(record);
   }
   ctx.background.service("restart-cleanup", async () => {
     for (const record of unfinished.splice(0))
       await finish(record, "closed").catch(() =>
         ctx.log.warn(
-          "Browser Automation restart cleanup will need the owning desktop to reconnect",
+          "Browser Automation restart cleanup will need the browser host to reconnect",
         ),
       );
   });
@@ -302,10 +233,24 @@ async function browserAutomation(
     signal = AbortSignal.any([signal, threadLifecycle.signal]);
     signal.throwIfAborted();
     await ctx.threads.get(input.threadId);
-    await ctx.people.require(
-      input.selection.backend === "local" ? "editor" : "admin",
-      { machine: input.selection.hostId },
-    );
+    const target =
+      "selection" in input
+        ? {
+            backend: "chrome" as const,
+            hostId: input.selection.hostId,
+            profile: null,
+            connection: { chromePort: input.selection.port },
+          }
+        : {
+            backend: "local" as const,
+            hostId: input.hostId ?? (await threadHost(input.threadId)),
+            profile: input.profile,
+            connection:
+              input.profile === null ? {} : { profile: input.profile },
+          };
+    await ctx.people.require(target.backend === "local" ? "editor" : "admin", {
+      machine: target.hostId,
+    });
     if (active.size >= 64)
       throw new Error(
         "Browser session limit reached; close an existing session",
@@ -314,92 +259,22 @@ async function browserAutomation(
     const session: Session = {
       id: randomUUID(),
       threadId: input.threadId,
-      hostId: input.selection.hostId,
-      backend: input.selection.backend,
-      profile:
-        input.selection.backend === "local"
-          ? (input.selection.profile ?? null)
-          : null,
+      hostId: target.hostId,
+      backend: target.backend,
+      profile: target.profile,
       state: "ready",
       createdAt: now,
       expiresAt: now + idleTimeoutMs,
     };
     const record: RecordEntry = {
       session,
-      desktop: null,
       lastUsed: now,
       cleanupPending: false,
     };
     const retirement = new AbortController();
     opening.set(session.id, retirement);
     signal = AbortSignal.any([signal, retirement.signal]);
-    let connectionUrl: string | undefined;
-    let created: {
-      hostId: string;
-      instanceId: string;
-      generation: string;
-      threadId: string;
-      tabId: string;
-    } | null = null;
     try {
-      if (input.selection.backend === "desktop") {
-        const selection = input.selection;
-        const { instances } = await desktop.listInstances({
-          hostId: selection.hostId,
-        });
-        const instance = instances.find(
-          (candidate) => candidate.instanceId === selection.instanceId,
-        );
-        if (!instance)
-          throw new Error(
-            "Selected desktop is unavailable; choose a connected instance explicitly",
-          );
-        const scope = {
-          hostId: selection.hostId,
-          instanceId: instance.instanceId,
-          generation: instance.generation,
-          threadId: input.threadId,
-        };
-        let tabId = selection.tabId;
-        if (!tabId) {
-          const result = await desktop.createTab({
-            ...scope,
-            url: "about:blank",
-            presentation: "hidden",
-          });
-          tabId = result.tab.tabId;
-          created = { ...scope, tabId };
-        }
-        const lease = await desktop.acquireControl({
-          ...scope,
-          tabIds: [tabId],
-          controllerLabel: "Browser Automation",
-          ttlMs: idleTimeoutMs,
-        });
-        record.desktop = {
-          ...scope,
-          leaseId: lease.leaseId,
-          tabId,
-          owned: selection.tabId === undefined,
-          leasedTabIds: [],
-          released: false,
-        };
-        session.tabId = tabId;
-        const connection = await desktop.openConnection({
-          ...scope,
-          leaseId: lease.leaseId,
-        });
-        if (connection.hostId !== scope.hostId)
-          throw new Error(
-            "Desktop connection returned a different execution host",
-          );
-        connectionUrl = connection.wsEndpoint;
-        session.expiresAt = Math.min(
-          session.expiresAt,
-          lease.expiresAt,
-          connection.expiresAt,
-        );
-      }
       await save(record);
       active.set(session.id, record);
       while (true) {
@@ -413,11 +288,7 @@ async function browserAutomation(
         session.hostId,
         {
           sessionId: session.id,
-          ...(input.selection.backend === "chrome"
-            ? { chromePort: input.selection.port }
-            : {}),
-          ...(connectionUrl === undefined ? {} : { connectionUrl }),
-          ...(session.profile === null ? {} : { profile: session.profile }),
+          ...target.connection,
           expiresAt: hardDeadline(session),
           idleTimeoutMs,
         },
@@ -426,36 +297,9 @@ async function browserAutomation(
           : { signal },
       );
       signal.throwIfAborted();
-      if (record.desktop) {
-        const target = record.desktop;
-        subscriptions.set(
-          session.id,
-          desktop.subscribe({
-            hostId: target.hostId,
-            instanceId: target.instanceId,
-            generation: target.generation,
-            threadId: target.threadId,
-            onChange(result) {
-              if (trackLeasedTabs(target, result.tabs))
-                void save(record).catch(() => {});
-              if (
-                !result.tabs.some(
-                  (tab) => tab.control?.leaseId === target.leaseId,
-                )
-              )
-                void finish(record, "stopped").catch(() => {});
-            },
-            onError() {
-              void finish(record, "stopped").catch(() => {});
-            },
-          }),
-        );
-      }
       return session;
     } catch (error) {
       await finish(record, "closed").catch(() => {});
-      if (created && !record.desktop)
-        await desktop.closeTab(created).catch(() => {});
       throw error;
     } finally {
       opening.delete(session.id);
@@ -548,7 +392,9 @@ async function browserAutomation(
     const record = await owned(request.threadId, request.sessionId);
     if (!viewable(record.session))
       throw new Error(
-        "Session is not a ready local browser; open a new session",
+        record.session.backend === "local"
+          ? "Browser session is not ready; open a new session"
+          : "Viewer input is unavailable for approved Chrome sessions",
       );
     await touch(record);
     return host.input(
@@ -566,7 +412,7 @@ async function browserAutomation(
         : (await ctx.environments.get(environmentId)).hostId;
     if (!hostId)
       throw new Error(
-        "This thread has no environment host; open a browser with the CLI",
+        "This thread has no environment host; choose one with `bb browser-automation open --machine <name-or-id>`",
       );
     return hostId;
   }
@@ -583,18 +429,9 @@ async function browserAutomation(
       )
       .sort((a, b) => b.createdAt - a.createdAt)[0];
     if (reusable) return Promise.resolve(reusable);
-    const work = (async () =>
-      open(
-        {
-          threadId,
-          selection: {
-            backend: "local",
-            hostId: await threadHost(threadId),
-            profile: DEFAULT_PROFILE,
-          },
-        },
-        signal,
-      ))().finally(() => openingForThread.delete(threadId));
+    const work = open({ threadId, profile: DEFAULT_PROFILE }, signal).finally(
+      () => openingForThread.delete(threadId),
+    );
     openingForThread.set(threadId, work);
     return work;
   }
@@ -638,7 +475,8 @@ async function browserAutomation(
       preview: (request) => preview(request, signal),
       input: (request) => input(request, signal),
       openForThread: ({ threadId }) => openForThread(threadId, signal),
-      stop: async (input) => stop(await owned(input.threadId, input.sessionId)),
+      stop: async (input) =>
+        finish(await owned(input.threadId, input.sessionId), "stopped"),
       close: async (input) =>
         finish(await owned(input.threadId, input.sessionId), "closed"),
     } satisfies Implementation<typeof BrowserAutomation>;
@@ -678,14 +516,14 @@ async function browserAutomation(
     tools: [],
     skills: ["browser-automation"],
     instructions:
-      "When the user asks to use their running, signed-in Chrome, use `bb browser-automation open --backend chrome --machine <host> --port <number> --json` for a new page without copying cookies. Confirm the machine and port from `chrome://inspect/#remote-debugging` with them first, then ask them to click Allow. Never scan ports or retry without permission.\n" +
-      "Before opening a browser, run `bb browser-automation list`; if this thread already has a ready local session, possibly opened by the user from the side panel, reuse it. Open local sessions with `--profile default` to share the browser the user signs in to from the side panel. When `bb browser-automation open` returns a previewDirective, copy it into your next response exactly once as a standalone line before you continue working. Do not wrap it in backticks or a code fence, and do not invent or edit the session ID. The directive shows the user a live view of that headless browser in BB chat. Desktop and user-approved Chrome sessions return no directive.",
+      "Use `bb browser-automation` for all web browsing. It drives the remote browser on this thread's host: the same browser, with the same signed-in profile, that the user sees and controls in the side panel's Remote browser tab. Run `bb browser-automation list --json` first and reuse a ready local session, which the user may have opened from the side panel; otherwise run `bb browser-automation open --json`. Pass `--temporary` only when a task needs a clean, signed-out browser. When the user asks to use their own running, signed-in Chrome, use `bb browser-automation open --backend chrome --machine <host> --port <number> --json` for a new page without copying cookies. Confirm the machine and port from `chrome://inspect/#remote-debugging` with them first, then ask them to click Allow. Never scan ports or retry without permission. Copy the previewDirective that `open` returns into your next response exactly once as a standalone line, not in backticks or a code fence, and never invent or edit the session ID; it shows the user a live view. User-approved Chrome sessions return no directive. Never drive the user's desktop in-app browser with `bb browser` commands; those are for the user's own use.",
   }));
   async function executeCli(request: BrowserCliRequest, context: CliContext) {
     try {
       const input = { ...request.input };
-      if (request.method === "open" && input.selection) {
-        const target = input.selection.hostId.trim();
+      const machine = input.selection?.hostId ?? input.hostId;
+      if (request.method === "open" && machine !== undefined) {
+        const target = machine.trim();
         const hosts = await ctx.hosts.list({ signal: context.signal });
         const idMatch = hosts.find((candidate) => candidate.id === target);
         const matches = idMatch
@@ -697,7 +535,9 @@ async function browserAutomation(
           throw new Error(
             `Machine name '${target}' is ambiguous; use an exact host ID`,
           );
-        input.selection = { ...input.selection, hostId: matches[0].id };
+        const hostId = matches[0].id;
+        if (input.selection) input.selection = { ...input.selection, hostId };
+        else input.hostId = hostId;
       }
       if (request.scriptFile) {
         if (!request.scriptHost)

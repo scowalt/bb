@@ -159,7 +159,7 @@ export function createHostEntry(
     ctx: HostContext,
     call: HostCall,
     signal: AbortSignal,
-    browser: { chromePort?: number; connectionUrl?: string; profile?: string },
+    browser: { chromePort?: number; profile?: string },
   ) {
     const attached = await attachRuntime(ctx, call);
     let runtime: ResolvedRuntime;
@@ -172,7 +172,6 @@ export function createHostEntry(
     return factory({
       ...ctx.paths,
       runtime,
-      connectionUrl: browser.connectionUrl,
       chromePort: browser.chromePort,
       profile: browser.profile,
       signal,
@@ -236,8 +235,6 @@ export function createHostEntry(
             throw new Error("Session already closed");
           if (sessions.size >= 32)
             throw new Error("Host browser session limit reached");
-          if (input.connectionUrl !== undefined && input.profile !== undefined)
-            throw new Error("A desktop connection cannot use a host profile");
           const abort = new AbortController();
           const signal = AbortSignal.any([
             call.signal,
@@ -291,7 +288,7 @@ export function createHostEntry(
           const runtime = await session.runtime;
           if (!runtime.preview)
             throw new Error(
-              "Live preview is available only for local headless sessions",
+              "Live preview is unavailable for approved Chrome sessions",
             );
           if (input.size === "full") session.lastUsed = Date.now();
           return {
@@ -308,7 +305,7 @@ export function createHostEntry(
           const runtime = await session.runtime;
           if (!runtime.preview)
             throw new Error(
-              "Viewer input is available only for local headless sessions",
+              "Viewer input is unavailable for approved Chrome sessions",
             );
           session.lastUsed = Date.now();
           await runtime.preview.input(

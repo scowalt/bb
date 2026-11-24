@@ -55,7 +55,7 @@ export function pageLocation(url: string): string {
 
 export function pageTitle(frame: PreviewFrame | null): string {
   const title = frame?.title.trim() ?? "";
-  return title === "" || title === frame?.url ? "Headless browser" : title;
+  return title === "" || title === frame?.url ? "Remote browser" : title;
 }
 
 export function useLivePreview(args: {

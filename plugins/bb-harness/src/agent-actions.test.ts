@@ -11,6 +11,7 @@ function fixture() {
     id: sessionId,
     hostId: "host_one",
     backend: "local",
+    profile: "default",
     state: "ready",
     createdAt: 1,
     expiresAt: 99999,
@@ -57,14 +58,14 @@ function fixture() {
   return { service, session, machine, invoke, threadId, sessionId };
 }
 
-it("uses the selected machine and limits browser scripts to this headless session", async () => {
+it("uses the selected machine and limits browser scripts to this session", async () => {
   const { service, session, invoke, threadId, sessionId } = fixture();
   const opened = await invoke({ action: "open", machine: "orchard" });
   expect(opened).toContain(sessionId);
   expect(opened).toContain("previewDirective");
   expect(service.open).toHaveBeenCalledWith({
     threadId,
-    selection: { backend: "local", hostId: session.hostId },
+    hostId: session.hostId,
   });
   expect(
     await invoke({ action: "run", sessionId, script: "1+1" }),
@@ -79,15 +80,13 @@ it("uses the selected machine and limits browser scripts to this headless sessio
   expect(service.close).toHaveBeenCalledWith({ threadId, sessionId });
 });
 
-it("rejects disabled service, desktop, cross-thread and permission downgrade", async () => {
+it("rejects disabled service, backend choice, cross-thread and permission downgrade", async () => {
   const { service, session, machine, invoke, sessionId } = fixture();
   const open = { action: "open", machine: "orchard" };
   const run = { action: "run", sessionId, script: "1+1" };
   await expect(invoke(open, false)).rejects.toThrow(/Enable Browser/);
   service.list.mockResolvedValueOnce([{ ...session, threadId: "thr_other" }]);
-  await expect(invoke(run)).rejects.toThrow(/Not a headless/);
-  service.list.mockResolvedValueOnce([{ ...session, backend: "desktop" }]);
-  await expect(invoke(run)).rejects.toThrow(/Not a headless/);
+  await expect(invoke(run)).rejects.toThrow(/Not a browser/);
   await expect(invoke({ ...open, backend: "desktop" })).rejects.toThrow();
   machine.permissionCeiling = "auto";
   await expect(invoke(open)).rejects.toThrow(/full access/);

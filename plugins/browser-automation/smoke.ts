@@ -190,6 +190,7 @@ try {
       `--user-data-dir=${profile}`,
       "--no-first-run",
       "--disable-features=MacAppCodeSignClone",
+      "--password-store=basic",
       "about:blank",
     ],
     process.env,
@@ -212,9 +213,15 @@ try {
   const address = site.address();
   assert.ok(address && typeof address !== "string");
   const origin = `http://127.0.0.1:${address.port}`;
-  const attached = await createRuntime({ ...args, connectionUrl });
+  const runningChrome = {
+    acquire: async () => ({
+      connectionUrl,
+      persistent: false,
+      async release() {},
+    }),
+  };
+  const attached = await createRuntime(args, runningChrome);
   sessions.push(attached);
-  assert.equal(attached.preview, null);
   assert.equal(
     (
       await attached.run(
@@ -267,7 +274,7 @@ try {
   assert.equal(capture.images.length, 1, capture.text);
   await approved.close();
   assert.equal(attachedBrowser.alive(), true);
-  const reattached = await createRuntime({ ...args, connectionUrl });
+  const reattached = await createRuntime(args, runningChrome);
   sessions.push(reattached);
   assert.match(
     (await reattached.run("await browser.listPages()", 10_000, args.signal))
@@ -282,7 +289,6 @@ try {
         "readable temporary JPEG",
         "live preview follows the active page while scripts run",
         "live preview switches to full-size frames on request",
-        "attached sessions expose no preview",
         "serialized scripts",
         "cancellation isolation",
         "infinite-loop timeout",
