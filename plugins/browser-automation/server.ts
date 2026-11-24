@@ -572,7 +572,11 @@ async function browserAutomation(
                 recordSchema.parse(await ctx.storage.kv.get(key)).session,
             ),
         );
-        return records;
+        return records.sort(
+          (a, b) =>
+            Number(b.state === "ready") - Number(a.state === "ready") ||
+            b.createdAt - a.createdAt,
+        );
       },
       run: (input) => run(input, signal),
       pages: (input) =>
