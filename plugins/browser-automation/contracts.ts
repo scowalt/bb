@@ -12,42 +12,32 @@ export const sessionSchema = z
     id: sessionIdSchema,
     threadId: idSchema,
     hostId: idSchema,
-    backend: z.enum(["desktop", "local", "chrome"]),
+    backend: z.enum(["local", "chrome"]),
     profile: profileSchema.nullable(),
     state: z.enum(["ready", "stopped", "closed"]),
     createdAt: z.number().int(),
     expiresAt: z.number().int(),
-    tabId: idSchema.optional(),
   })
   .strict();
 export type Session = z.infer<typeof sessionSchema>;
-export const selectionSchema = z.discriminatedUnion("backend", [
-  z
-    .object({
-      backend: z.literal("chrome"),
-      hostId: idSchema,
-      port: chromePortSchema,
-    })
-    .strict(),
-  z
-    .object({
-      backend: z.literal("local"),
-      hostId: idSchema,
-      profile: profileSchema.optional(),
-    })
-    .strict(),
-  z
-    .object({
-      backend: z.literal("desktop"),
-      hostId: idSchema,
-      instanceId: idSchema,
-      tabId: idSchema.optional(),
-    })
-    .strict(),
-]);
-export const openSchema = z
-  .object({ threadId: idSchema, selection: selectionSchema })
+export const chromeSelectionSchema = z
+  .object({
+    backend: z.literal("chrome"),
+    hostId: idSchema,
+    port: chromePortSchema,
+  })
   .strict();
+export type ChromeSelection = z.infer<typeof chromeSelectionSchema>;
+export const openSchema = z.union([
+  z
+    .object({
+      threadId: idSchema,
+      hostId: idSchema.optional(),
+      profile: profileSchema.nullable().default(DEFAULT_PROFILE),
+    })
+    .strict(),
+  z.object({ threadId: idSchema, selection: chromeSelectionSchema }).strict(),
+]);
 export const ownedSchema = z
   .object({ threadId: idSchema, sessionId: sessionIdSchema })
   .strict();
@@ -244,7 +234,7 @@ export const BrowserAutomation = defineService(
       alias: "close",
     }),
   },
-  { version: "1.1" },
+  { version: "1.2" },
 );
 export const runtimeStateSchema = z.discriminatedUnion("status", [
   z
@@ -269,15 +259,14 @@ export const BrowserHost = defineService(
         .object({
           sessionId: sessionIdSchema,
           chromePort: chromePortSchema.optional(),
-          connectionUrl: z.string().url().optional(),
           profile: profileSchema.optional(),
           expiresAt: z.number().int(),
           idleTimeoutMs: z.number().int().positive(),
         })
         .strict()
         .refine(
-          ({ chromePort, connectionUrl }) =>
-            chromePort === undefined || connectionUrl === undefined,
+          ({ chromePort, profile }) =>
+            chromePort === undefined || profile === undefined,
           "Select only one browser connection",
         ),
       output: z.null(),
@@ -314,5 +303,5 @@ export const BrowserHost = defineService(
       output: z.null(),
     }),
   },
-  { on: "host", version: "1.1" },
+  { on: "host", version: "1.2" },
 );
