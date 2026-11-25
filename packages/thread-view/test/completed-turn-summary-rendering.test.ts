@@ -752,6 +752,7 @@ describe("completed turn summary rendering", () => {
         expect.stringMatching(/^turn:/),
         "conversation:assistant",
         expect.stringMatching(/^turn:/),
+        `work:${expectedWorkKind}`,
         "conversation:assistant",
       ]);
       expect(
@@ -768,7 +769,6 @@ describe("completed turn summary rendering", () => {
       ]);
       expect(turns[1]?.children?.map(rowSignature)).toEqual([
         "system:operation",
-        `work:${expectedWorkKind}`,
       ]);
     },
   );
