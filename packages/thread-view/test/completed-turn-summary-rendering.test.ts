@@ -707,16 +707,16 @@ describe("completed turn summary rendering", () => {
     {
       command: "MCP Tool lookup_note",
       pluginId: "ask-user-question",
-      visible: false,
+      visible: true,
     },
     {
       command: "MCP Tool AskUserQuestion",
       pluginId: "other-form",
-      visible: false,
+      visible: true,
     },
     { command: "MCP Tool AskUserQuestion", pluginId: null, visible: false },
   ])(
-    "keeps context only for a matching question wrapper ($command, $pluginId)",
+    "keeps context beside the fold when a form follows a wrapper ($command, $pluginId)",
     ({ command, pluginId, visible }) => {
       const event = createTimelineEventFactory({ threadId: "thread-1" });
       const call = { itemId: "call", command };
@@ -743,6 +743,7 @@ describe("completed turn summary rendering", () => {
       expect(rowSignatures(timeline.rows)).toEqual([
         ...(visible ? ["conversation:assistant"] : []),
         expect.stringMatching(/^turn:/),
+        ...(pluginId ? ["work:form"] : []),
         "conversation:assistant",
       ]);
       expect(
@@ -750,7 +751,6 @@ describe("completed turn summary rendering", () => {
       ).toEqual([
         ...(visible ? [] : ["conversation:assistant"]),
         "work:command",
-        ...(pluginId ? ["work:form"] : []),
       ]);
     },
   );
@@ -809,6 +809,7 @@ describe("completed turn summary rendering", () => {
         expect.stringMatching(/^turn:/),
         "conversation:assistant",
         expect.stringMatching(/^turn:/),
+        `work:${expectedWorkKind}`,
         "conversation:assistant",
       ]);
       expect(
@@ -825,7 +826,6 @@ describe("completed turn summary rendering", () => {
       ]);
       expect(turns[1]?.children?.map(rowSignature)).toEqual([
         "system:operation",
-        `work:${expectedWorkKind}`,
       ]);
     },
   );
