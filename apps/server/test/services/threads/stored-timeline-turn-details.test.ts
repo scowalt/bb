@@ -151,7 +151,17 @@ describe("turn details from kept rows", () => {
               describeRowDifference(kept.rows, expected),
               label,
             ).toBeNull();
-            if (rebuilt.rows.length > expected.length) splitTurns += 1;
+            if (
+              selection.itemId === null &&
+              rows.some(
+                (row) =>
+                  row !== fold &&
+                  row.kind === "turn" &&
+                  row.turnId === selection.turnId,
+              )
+            ) {
+              splitTurns += 1;
+            }
             for (const { id } of rebuilt.rows) {
               if (expected.some((row) => row.id === id)) continue;
               expect(shownIds.has(id), `${label}, ${id}`).toBe(true);
@@ -178,8 +188,10 @@ describe("turn details from kept rows", () => {
         shape: {
           ...MIXED_EVENT_LOG,
           commandWeight: 200,
+          pluginInteractionWeight: 0,
           steerWeight: 0,
           turnCompleteWeight: 0,
+          userQuestionWeight: 0,
         },
       });
       for (let step = 0; step < 450; step += 1) log.step();
