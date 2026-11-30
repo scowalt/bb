@@ -50,30 +50,24 @@ export function registerDesktopAttentionIpc(
   }
 
   function updateBadge() {
-    const pending = new Set<string>();
-    const unread = new Set<string>();
+    const attention = new Set<string>();
     for (const report of reports.values()) {
-      for (const id of report.pending) pending.add(`${report.origin}/${id}`);
-      for (const id of report.unread) unread.add(`${report.origin}/${id}`);
+      for (const id of [...report.pending, ...report.unread])
+        attention.add(`${report.origin}/${id}`);
     }
-    const pendingCount = pending.size;
-    const hasUnread = [...unread].some((key) => !pending.has(key));
+    const count = attention.size;
     if (process.platform === "win32") {
-      const overlay = pendingCount > 0 || hasUnread ? overlayIcon() : null;
+      const overlay = count > 0 ? overlayIcon() : null;
       const description =
-        pendingCount > 0
-          ? `${pendingCount} ${pendingCount === 1 ? "thread needs" : "threads need"} your input`
-          : hasUnread
-            ? "Unread threads"
-            : "";
+        count > 0
+          ? `${count} ${count === 1 ? "thread needs" : "threads need"} your attention`
+          : "";
       for (const window of windows())
         window.setOverlayIcon(overlay, description);
     } else if (process.platform === "darwin") {
-      app.dock?.setBadge(
-        pendingCount > 0 ? String(pendingCount) : hasUnread ? "•" : "",
-      );
+      app.dock?.setBadge(count > 0 ? String(count) : "");
     } else {
-      app.setBadgeCount(pendingCount);
+      app.setBadgeCount(count);
     }
   }
 
