@@ -79,7 +79,7 @@ function attention(pendingThreadIds: string[], unreadThreadIds: string[]) {
 }
 
 it.each(["darwin", "linux", "win32"] as const)(
-  "counts pending threads and dots unread ones across windows, servers, navigation, crash and close on %s",
+  "counts pending and unread threads across windows, servers, navigation, crash and close on %s",
   (platform) => {
     vi.spyOn(process, "platform", "get").mockReturnValue(platform);
     const badge = () =>
@@ -88,30 +88,28 @@ it.each(["darwin", "linux", "win32"] as const)(
         : platform === "darwin"
           ? mock.app.dock.setBadge.mock.lastCall?.[0]
           : mock.app.setBadgeCount.mock.lastCall?.[0];
-    const expected = (pending: number, unread: boolean) => {
-      if (platform === "linux") return pending;
-      if (platform === "darwin")
-        return pending > 0 ? String(pending) : unread ? "•" : "";
-      if (pending === 1) return "1 thread needs your input";
-      if (pending > 1) return `${pending} threads need your input`;
-      return unread ? "Unread threads" : "";
+    const expected = (count: number) => {
+      if (platform === "linux") return count;
+      if (platform === "darwin") return count > 0 ? String(count) : "";
+      if (count === 1) return "1 thread needs your attention";
+      return count > 1 ? `${count} threads need your attention` : "";
     };
     report(0, attention(["a"], []));
     report(1, attention([], ["a"]));
-    expect(badge()).toBe(expected(1, false));
+    expect(badge()).toBe(expected(1));
     report(1, attention(["a"], ["b"]));
     report(2, attention(["a"], []));
-    expect(badge()).toBe(expected(2, true));
+    expect(badge()).toBe(expected(3));
     report(0, ["a", "b", "c"]);
     report(0, attention([""], []));
     report(0, attention([], []), false);
-    expect(badge()).toBe(expected(2, true));
+    expect(badge()).toBe(expected(3));
     const frame = {};
     mock.handlers.get(BB_DESKTOP_SET_ATTENTION_THREADS_CHANNEL)?.(
       { sender: { id: 99, mainFrame: frame }, senderFrame: frame },
       attention(["untrusted"], []),
     );
-    expect(badge()).toBe(expected(2, true));
+    expect(badge()).toBe(expected(3));
     mock.windows[1]!.webContents.emit(
       "did-start-navigation",
       {},
@@ -120,18 +118,18 @@ it.each(["darwin", "linux", "win32"] as const)(
       true,
     );
     report(0, attention([], ["b"]));
-    expect(badge()).toBe(expected(1, true));
+    expect(badge()).toBe(expected(2));
     mock.windows[2]!.webContents.emit("render-process-gone");
-    expect(badge()).toBe(expected(0, true));
+    expect(badge()).toBe(expected(1));
     if (platform === "win32")
       expect(mock.windows[0]!.setOverlayIcon.mock.lastCall?.[0]).not.toBeNull();
     mock.windows[0]!.webContents.emit("destroyed");
-    expect(badge()).toBe(expected(0, false));
+    expect(badge()).toBe(expected(0));
     if (platform === "win32")
       expect(mock.windows[0]!.setOverlayIcon.mock.lastCall?.[0]).toBeNull();
     report(2, attention([], ["new"]));
-    expect(badge()).toBe(expected(0, true));
+    expect(badge()).toBe(expected(1));
     report(2, attention([], []));
-    expect(badge()).toBe(expected(0, false));
+    expect(badge()).toBe(expected(0));
   },
 );
