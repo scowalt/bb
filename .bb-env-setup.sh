@@ -53,14 +53,12 @@ fi
 
 current_hash="$(install_inputs_hash 2>/dev/null || true)"
 
-if [ -n "${current_hash}" ] && [ -f "${INSTALL_STAMP}" ] && [ -d node_modules/.pnpm ]; then
-  if [ "$(cat "${INSTALL_STAMP}" 2>/dev/null)" = "${current_hash}" ]; then
-    log "Skipping pnpm install: node_modules already matches the lockfile"
-    exit 0
-  fi
-fi
-
-if run_step "pnpm install" pnpm install && [ -n "${current_hash}" ]; then
+if [ -n "${current_hash}" ] && [ -f "${INSTALL_STAMP}" ] && [ -d node_modules/.pnpm ] &&
+  [ "$(cat "${INSTALL_STAMP}" 2>/dev/null)" = "${current_hash}" ]; then
+  log "Skipping pnpm install: node_modules already matches the lockfile"
+elif run_step "pnpm install" pnpm install && [ -n "${current_hash}" ]; then
   printf '%s\n' "${current_hash}" > "${INSTALL_STAMP}"
 fi
+
+run_step "pnpm build" pnpm build
 exit 0
