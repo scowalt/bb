@@ -391,16 +391,21 @@ describe("bb harness's code mode", () => {
       const ant = connect("ant");
       await writeFile(join(directory, "bee.txt"), "from bee\n");
       await writeFile(join(directory, "ant.txt"), "from ant\n");
+      const ready = (name: string) => join(directory, `${name}.ready`);
+      const barrierCommand = (self: string, peer: string) =>
+        `touch ${JSON.stringify(ready(self))}; i=0; while [ ! -f ${JSON.stringify(ready(peer))} ]; do i=$((i + 1)); [ "$i" -le 200 ] || { echo "${peer} did not start concurrently" >&2; exit 1; }; sleep 0.05; done; echo ${self}`;
       const threadId = await run(
         scriptLine(
           [
-            `const started = Date.now();`,
             `const [a, b, slow] = await Promise.all([`,
             `  tools.read({ machine: "bee", path: ${JSON.stringify(join(directory, "bee.txt"))} }),`,
             `  tools.read({ machine: "ant", path: ${JSON.stringify(join(directory, "ant.txt"))} }),`,
-            `  Promise.all(["bee", "ant"].map((machine) => tools.bash({ machine, command: "sleep 1; echo " + machine }))),`,
+            `  Promise.all([`,
+            `    tools.bash({ machine: "bee", command: ${JSON.stringify(barrierCommand("bee", "ant"))} }),`,
+            `    tools.bash({ machine: "ant", command: ${JSON.stringify(barrierCommand("ant", "bee"))} }),`,
+            `  ]),`,
             `]);`,
-            `return { a: a.content, b: b.content, slow: slow.map((ran) => ran.output), tookMs: Date.now() - started };`,
+            `return { a: a.content, b: b.content, slow: slow.map((ran) => ran.output) };`,
           ].join("\n"),
         ),
       );
@@ -409,13 +414,12 @@ describe("bb harness's code mode", () => {
       expect(script).toMatchObject({ status: "completed" });
       const value = JSON.parse(
         String(script?.result).split("Output:\n")[1] ?? "{}",
-      ) as { a: string; b: string; slow: string[]; tookMs: number };
-      expect(value).toMatchObject({
+      ) as { a: string; b: string; slow: string[] };
+      expect(value).toEqual({
         a: "from bee\n",
         b: "from ant\n",
         slow: ["bee\n", "ant\n"],
       });
-      expect(value.tookMs).toBeLessThan(1_900);
       const nested = closed.filter(
         (item) => item.parentToolCallId === script?.id,
       );
