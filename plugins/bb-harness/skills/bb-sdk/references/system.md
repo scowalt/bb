@@ -501,6 +501,7 @@ Returns: `{ sharing: boolean; compactExpiredCache: boolean; serverMove: boolean;
   confirmThreadArchive?: boolean;
   defaultProviderId: string | null;
   earlyAdopter?: boolean;
+  hideModelPicker?: boolean;
   idleProviderSessionTimeoutMinutes?: 0 | 10 | 30 | 5 | 60;
   keepHistoryAfterContextClear?: boolean;
   localNetworkEnabled: boolean;
@@ -510,6 +511,7 @@ Returns: `{ sharing: boolean; compactExpiredCache: boolean; serverMove: boolean;
   onboardingCompletedAt?: string | null;
   providerCompletedTurnDisplay: { [key: string]: unknown };
   providerOrder: string[];
+  regenerateTitleOnIdle?: boolean;
   resumeThreadsAfterRestart?: boolean;
   serverAccessOrder: string[];
   showDiagnosticEvents: boolean;
@@ -526,6 +528,7 @@ Returns: `{ sharing: boolean; compactExpiredCache: boolean; serverMove: boolean;
   confirmThreadArchive?: boolean;
   defaultProviderId: string | null;
   earlyAdopter?: boolean;
+  hideModelPicker?: boolean;
   idleProviderSessionTimeoutMinutes?: 0 | 10 | 30 | 5 | 60;
   keepHistoryAfterContextClear?: boolean;
   localNetworkEnabled: boolean;
@@ -535,6 +538,7 @@ Returns: `{ sharing: boolean; compactExpiredCache: boolean; serverMove: boolean;
   onboardingCompletedAt?: string | null;
   providerCompletedTurnDisplay: { [key: string]: unknown };
   providerOrder: string[];
+  regenerateTitleOnIdle?: boolean;
   resumeThreadsAfterRestart?: boolean;
   serverAccessOrder: string[];
   showKeyboardHints: boolean;
@@ -547,7 +551,7 @@ Returns: `{ sharing: boolean; compactExpiredCache: boolean; serverMove: boolean;
 }
 ```
 
-Returns: `{ showKeyboardHints: boolean; steerActiveThreadOnEnter: boolean; terminalCopyOnSelect: boolean; confirmThreadArchive: boolean; confirmDesktopQuit: boolean; showDiagnosticEvents: boolean; keepHistoryAfterContextClear: boolean; summarizeShellCommands: boolean; resumeThreadsAfterRestart: boolean; prov…`
+Returns: `{ showKeyboardHints: boolean; steerActiveThreadOnEnter: boolean; terminalCopyOnSelect: boolean; confirmThreadArchive: boolean; confirmDesktopQuit: boolean; showDiagnosticEvents: boolean; keepHistoryAfterContextClear: boolean; summarizeShellCommands: boolean; resumeThreadsAfterRestart: boolean; rege…`
 
 ## system.updateKeyboardSettings
 
