@@ -209,7 +209,7 @@ describe("resolveNewThreadProjectDefaultsState", () => {
 
 describe("resolveNewThreadSubmitDisabledReason", () => {
   const readyState = {
-    hideModelPicker: false,
+    automaticModel: false,
     environmentProviderInputsBlocker: null,
     environmentSetupRequiredReason: null,
     isCopyingAttachments: false,
@@ -330,8 +330,8 @@ describe("resolveNewThreadSubmitDisabledReason", () => {
     expect(resolveNewThreadSubmitDisabledReason(readyState)).toBeNull();
   });
 
-  describe("with the model picker hidden", () => {
-    const hidden = { ...readyState, hideModelPicker: true };
+  describe("with Auto on", () => {
+    const automatic = { ...readyState, automaticModel: true };
     const unreachableAgent = {
       providerId: "codex",
       code: "missing_executable",
@@ -340,14 +340,14 @@ describe("resolveNewThreadSubmitDisabledReason", () => {
 
     it("sends while the model list is loading", () => {
       expect(
-        resolveNewThreadBlocker({ ...hidden, isLoadingModels: true }),
+        resolveNewThreadBlocker({ ...automatic, isLoadingModels: true }),
       ).toBeNull();
     });
 
     it("sends when the model list failed to load", () => {
       expect(
         resolveNewThreadBlocker({
-          ...hidden,
+          ...automatic,
           modelLoadError: unreachableAgent,
         }),
       ).toBeNull();
@@ -356,7 +356,7 @@ describe("resolveNewThreadSubmitDisabledReason", () => {
     it("sends when the model list failed and no model is selected", () => {
       expect(
         resolveNewThreadBlocker({
-          ...hidden,
+          ...automatic,
           modelLoadError: unreachableAgent,
           selectedThreadModel: "",
         }),
@@ -365,7 +365,7 @@ describe("resolveNewThreadSubmitDisabledReason", () => {
 
     it("sends when no model is selected", () => {
       expect(
-        resolveNewThreadBlocker({ ...hidden, selectedThreadModel: "" }),
+        resolveNewThreadBlocker({ ...automatic, selectedThreadModel: "" }),
       ).toBeNull();
     });
 
@@ -381,7 +381,9 @@ describe("resolveNewThreadSubmitDisabledReason", () => {
       ],
       ["an upload in progress", { isUploading: true }],
     ])("still blocks on %s", (_label, change) => {
-      expect(resolveNewThreadBlocker({ ...hidden, ...change })).not.toBeNull();
+      expect(
+        resolveNewThreadBlocker({ ...automatic, ...change }),
+      ).not.toBeNull();
     });
   });
 
@@ -1264,7 +1266,7 @@ it("offers a core-owned directory attachment for reuse", () => {
 });
 
 describe("rememberedDefaultSources", () => {
-  it("submits a hidden picker's provider and model as remembered defaults, never as a person's choice", () => {
+  it("submits an Auto composer's provider and model as remembered defaults, never as a person's choice", () => {
     expect(
       rememberedDefaultSources({
         providerId: "explicit",
@@ -1301,44 +1303,44 @@ describe("submittedExecutionSources", () => {
     inputs: null,
   } satisfies Parameters<typeof submittedExecutionSources>[0]["environment"];
 
-  it("keeps the picker's explicit choice when the picker is shown", () => {
+  it("keeps the picker's explicit choice when Auto is off", () => {
     expect(
       submittedExecutionSources({
         environment: existingMachine,
-        hideModelPicker: false,
+        automaticModel: false,
         composerSources: { providerId: "explicit", model: "explicit" },
         seededSources: {},
       }),
     ).toEqual({ providerId: "explicit", model: "explicit" });
   });
 
-  it("sends a hidden picker's leaked explicit choice as a remembered default", () => {
+  it("sends an Auto composer's leaked explicit choice as a remembered default", () => {
     expect(
       submittedExecutionSources({
         environment: existingMachine,
-        hideModelPicker: true,
+        automaticModel: true,
         composerSources: { providerId: "explicit", model: "explicit" },
         seededSources: {},
       }),
     ).toEqual({ providerId: "client-preference", model: "client-preference" });
   });
 
-  it("still names the model for a machine that does not exist yet when the picker is hidden", () => {
+  it("still names the model for a machine that does not exist yet when Auto is on", () => {
     expect(
       submittedExecutionSources({
         environment: newMachine,
-        hideModelPicker: true,
+        automaticModel: true,
         composerSources: {},
         seededSources: {},
       }),
     ).toEqual({ model: "client-preference" });
   });
 
-  it("passes a plugin seed's explicit sources through when the picker is hidden", () => {
+  it("passes a plugin seed's explicit sources through when Auto is on", () => {
     expect(
       submittedExecutionSources({
         environment: existingMachine,
-        hideModelPicker: true,
+        automaticModel: true,
         composerSources: { providerId: "explicit" },
         seededSources: { model: "explicit" },
       }),

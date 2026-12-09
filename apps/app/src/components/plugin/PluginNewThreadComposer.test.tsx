@@ -117,7 +117,6 @@ function render(element: ReactNode) {
 
 const mocks = vi.hoisted(() => ({
   unknownReasoning: false,
-  hideModelPicker: false,
   modelLoadError: null as null | {
     providerId: string;
     code: string;
@@ -341,10 +340,7 @@ vi.mock("@/hooks/queries/system-queries", () => ({
   useSystemConfig: () => ({
     data: {
       primaryHostId: "host_1",
-      generalSettings: {
-        ...defaultAppSettings,
-        hideModelPicker: mocks.hideModelPicker,
-      },
+      generalSettings: defaultAppSettings,
       experiments: { serverRoutes: false },
       serverAccess: {
         providers: [
@@ -803,7 +799,6 @@ describe("PluginNewThreadComposer seeding", () => {
     mocks.closeTerminal.mockClear();
     mocks.modelSessionOptions = undefined;
     mocks.unknownReasoning = false;
-    mocks.hideModelPicker = false;
     mocks.modelLoadError = null;
     mocks.promptBoxProps.length = 0;
     mocks.promptHistoryQueryOptions.length = 0;
@@ -1303,7 +1298,7 @@ describe("PluginNewThreadComposer seeding", () => {
       detail: null,
     } as const;
 
-    it("blocks the send on a model-list error while the picker is shown", async () => {
+    it("blocks the send on a model-list error while Auto is off", async () => {
       mocks.modelLoadError = unreachableAgent;
       renderComposer(STORED_REQUEST, () => undefined, "load-error-shown");
 
@@ -1312,9 +1307,8 @@ describe("PluginNewThreadComposer seeding", () => {
       });
     });
 
-    it("sends despite a model-list error when the picker is hidden", async () => {
+    it("sends despite a model-list error once Auto is turned on", async () => {
       const submitted: NewThreadComposerSubmission[] = [];
-      mocks.hideModelPicker = true;
       mocks.modelLoadError = unreachableAgent;
       renderComposer(
         STORED_REQUEST,
@@ -1323,6 +1317,9 @@ describe("PluginNewThreadComposer seeding", () => {
         },
         "load-error-hidden",
       );
+      act(() => {
+        latestPromptBoxProps().execution.automatic.onChange(true);
+      });
 
       await waitFor(() => {
         expect(latestPromptBoxProps().disabled).toBe(false);
