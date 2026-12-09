@@ -1,9 +1,7 @@
 // @vitest-environment jsdom
 
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { defaultAppSettings } from "@bb/domain";
-import { systemConfigQueryKey } from "@/hooks/queries/query-keys";
 import { createQueryClientTestHarness } from "@/test/queryClientTestHarness";
 import {
   ExecutionControls,
@@ -43,19 +41,8 @@ function makeExecutionControlsProps(
   };
 }
 
-function renderExecutionControls(
-  props: ExecutionControlsProps,
-  options: { hideModelPicker?: boolean } = {},
-) {
-  const { queryClient, wrapper } = createQueryClientTestHarness();
-  if (options.hideModelPicker !== undefined) {
-    queryClient.setQueryData(systemConfigQueryKey(), {
-      generalSettings: {
-        ...defaultAppSettings,
-        hideModelPicker: options.hideModelPicker,
-      },
-    });
-  }
+function renderExecutionControls(props: ExecutionControlsProps) {
+  const { wrapper } = createQueryClientTestHarness();
   return render(<ExecutionControls {...props} />, { wrapper });
 }
 
@@ -67,33 +54,52 @@ afterEach(() => {
 });
 
 describe("ExecutionControls", () => {
-  it("hides the whole picker in a new-thread composer when the hide-the-model-picker setting is on", () => {
-    renderExecutionControls(
-      { ...makeExecutionControlsProps(vi.fn()), newThread: true },
-      { hideModelPicker: true },
-    );
+  it("hides the picker and shows Auto on while Auto is on", () => {
+    renderExecutionControls({
+      ...makeExecutionControlsProps(vi.fn()),
+      automatic: { enabled: true, onChange: vi.fn() },
+    });
 
+    expect(
+      screen.getByRole("switch", { name: "Pick the model automatically" }),
+    ).toHaveProperty("ariaChecked", "true");
     expect(
       screen.queryByRole("button", { name: "Provider, model and reasoning" }),
     ).toBeNull();
   });
 
-  it("keeps the picker in an existing thread's composer so its model can be switched", () => {
-    renderExecutionControls(makeExecutionControlsProps(vi.fn()), {
-      hideModelPicker: true,
+  it("shows the picker beside the switch once Auto is off", () => {
+    renderExecutionControls({
+      ...makeExecutionControlsProps(vi.fn()),
+      automatic: { enabled: false, onChange: vi.fn() },
     });
 
+    expect(
+      screen.getByRole("switch", { name: "Pick the model automatically" }),
+    ).toHaveProperty("ariaChecked", "false");
     expect(
       screen.queryByRole("button", { name: "Provider, model and reasoning" }),
     ).not.toBeNull();
   });
 
-  it("shows the picker when the hide-the-model-picker setting is off", () => {
-    renderExecutionControls(
-      { ...makeExecutionControlsProps(vi.fn()), newThread: true },
-      { hideModelPicker: false },
+  it("turns Auto off when the switch is clicked", () => {
+    const onChange = vi.fn();
+    renderExecutionControls({
+      ...makeExecutionControlsProps(vi.fn()),
+      automatic: { enabled: true, onChange },
+    });
+
+    fireEvent.click(
+      screen.getByRole("switch", { name: "Pick the model automatically" }),
     );
 
+    expect(onChange).toHaveBeenCalledWith(false);
+  });
+
+  it("has no Auto switch in an existing thread's composer", () => {
+    renderExecutionControls(makeExecutionControlsProps(vi.fn()));
+
+    expect(screen.queryByRole("switch")).toBeNull();
     expect(
       screen.queryByRole("button", { name: "Provider, model and reasoning" }),
     ).not.toBeNull();
