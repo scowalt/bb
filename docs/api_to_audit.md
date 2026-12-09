@@ -1007,7 +1007,7 @@ level the provider does not support creates the thread as if no chooser were
 registered. The server holds at most one chooser: a second registration throws
 and names the plugin that holds the first. It stays until that plugin reloads
 or is disabled. Core callers: every thread create takes this path, so the
-Hide the model picker general setting (`hideModelPicker`) relies on it.
+new-thread prompt box's Auto switch relies on it.
 
 Docs: `providers.md`.
 
