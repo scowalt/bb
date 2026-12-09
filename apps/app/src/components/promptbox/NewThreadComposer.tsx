@@ -279,11 +279,11 @@ export function resolveSubmittedExecutionSources(
 
 export function submittedExecutionSources(args: {
   environment: NewThreadRequest["environment"];
-  hideModelPicker: boolean;
+  automaticModel: boolean;
   composerSources: CreateExecutionInputSources;
   seededSources: CreateExecutionInputSources;
 }): CreateExecutionInputSources {
-  if (!args.hideModelPicker) {
+  if (!args.automaticModel) {
     return resolveSubmittedExecutionSources(args.environment, {
       ...args.composerSources,
       ...args.seededSources,
@@ -382,7 +382,7 @@ type ProjectDefaultsState =
   | { status: "resolved"; defaults: ProjectExecutionDefaults | null };
 
 export interface ResolveNewThreadSubmitDisabledReasonArgs {
-  hideModelPicker: boolean;
+  automaticModel: boolean;
   environmentProviderInputsBlocker: string | null;
   environmentSetupRequiredReason: string | null;
   isCopyingAttachments: boolean;
@@ -419,7 +419,7 @@ export function resolveNewThreadSubmitDisabledReason(
 const UPLOADING_ATTACHMENTS = "Uploading attachments...";
 
 export function resolveNewThreadBlocker({
-  hideModelPicker,
+  automaticModel,
   environmentProviderInputsBlocker,
   environmentSetupRequiredReason,
   isCopyingAttachments,
@@ -453,7 +453,7 @@ export function resolveNewThreadBlocker({
   if (!selectedProviderId) {
     return { message: "Select a provider.", reason: "provider_selection" };
   }
-  if (isLoadingModels && !hideModelPicker) {
+  if (isLoadingModels && !automaticModel) {
     return pending("Loading models from the selected machine...");
   }
 
@@ -463,7 +463,7 @@ export function resolveNewThreadBlocker({
     modelLoadError?.code === "auth_required";
   if (
     modelLoadError &&
-    !hideModelPicker &&
+    !automaticModel &&
     (fatalModelLoadError || !selectedThreadModel)
   ) {
     return {
@@ -482,7 +482,7 @@ export function resolveNewThreadBlocker({
   if (signInRequiredMessage !== null) {
     return { message: signInRequiredMessage, reason: "sign_in" };
   }
-  if (!selectedThreadModel && !hideModelPicker) {
+  if (!selectedThreadModel && !automaticModel) {
     return { message: "Select a model.", reason: "model_selection" };
   }
   const setupMessage =
@@ -827,8 +827,9 @@ export function NewThreadComposer({
     [hostsQuery.data],
   );
   const systemConfigQuery = useSystemConfig();
-  const hideModelPicker =
-    systemConfigQuery.data?.generalSettings.hideModelPicker ?? false;
+  const [automaticModel, setAutomaticModel] = useState(
+    () => seed?.providerId === undefined && seed?.model === undefined,
+  );
   const primaryHostId =
     selectPrimaryHost(
       availableHosts,
@@ -1929,7 +1930,7 @@ export function NewThreadComposer({
       ? SERVER_PLACED_THREAD_ENVIRONMENT
       : (pickedEnvironment ?? SERVER_PLACED_THREAD_ENVIRONMENT);
   const submissionBlocker = resolveNewThreadBlocker({
-    hideModelPicker,
+    automaticModel,
     environmentProviderInputsBlocker:
       serverPlacedProvider !== null
         ? null
@@ -1976,7 +1977,7 @@ export function NewThreadComposer({
         projectDefaultsUnavailable ||
         submissionEnvironment === null ||
         !selectedProviderId ||
-        (!selectedThreadModel && !hideModelPicker)
+        (!selectedThreadModel && !automaticModel)
       ) {
         throw new Error(
           blocker ??
@@ -1997,7 +1998,7 @@ export function NewThreadComposer({
           : {}),
         executionInputSources: submittedExecutionSources({
           environment: submissionEnvironment,
-          hideModelPicker,
+          automaticModel,
           composerSources: executionInputSources,
           seededSources: seededExecutionInputSources,
         }),
@@ -2016,12 +2017,13 @@ export function NewThreadComposer({
         setIsSubmitting,
         setAttachmentError,
       });
+      setAutomaticModel(true);
     },
     [
       clearReuseEnvironment,
       executionInputSources,
+      automaticModel,
       getPendingCount,
-      hideModelPicker,
       onSubmit,
       permissionMode,
       projectDefaultsUnavailable,
@@ -2370,6 +2372,10 @@ export function NewThreadComposer({
           }}
           execution={{
             providerRouting: executionOptionsRouting,
+            automatic: {
+              enabled: automaticModel,
+              onChange: setAutomaticModel,
+            },
             provider: {
               options: providerOptions,
               selectedId: selectedProviderId,
@@ -2414,6 +2420,7 @@ export function NewThreadComposer({
     [
       activeModel,
       attachmentError,
+      automaticModel,
       commandSource,
       defaultMentionLinkResolver,
       effectiveEnvironmentValue,
