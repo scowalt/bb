@@ -126,7 +126,11 @@ function PromptStage({ children }: PromptStageProps) {
 
 function DefaultRow() {
   const draft = useComposerDraftFixture("");
-  const execution = useInteractiveExecutionControls(baseExecution);
+  const [automatic, setAutomatic] = useState(true);
+  const execution = {
+    ...useInteractiveExecutionControls(baseExecution),
+    automatic: { enabled: automatic, onChange: setAutomatic },
+  };
   return (
     <PromptStage>
       <NewThreadPromptBoxUI
