@@ -325,7 +325,7 @@ const DefaultNewThreadComposer = memo(function DefaultNewThreadComposer({
         surface="new-thread"
         minHeight={NEW_THREAD_PROMPT_BOX_MIN_HEIGHT}
         placeholder={placeholder}
-        executionControls={<ExecutionControls {...execution} newThread />}
+        executionControls={<ExecutionControls {...execution} />}
       />
       <div
         data-new-thread-footer=""
