@@ -9,7 +9,7 @@ import type {
   SystemExecutionOptionsModelLoadError,
   SystemProvidersQuery,
 } from "@bb/server-contract";
-import { useSystemConfig } from "@/hooks/queries/system-queries";
+import { Switch } from "@bb/shared-ui/switch";
 import { formatModelLabel } from "@/hooks/useThreadCreationOptions";
 import {
   ModelReasoningPicker,
@@ -65,6 +65,11 @@ export interface ExecutionPermissionConfig {
   supported: boolean;
 }
 
+export interface ExecutionAutomaticConfig {
+  enabled: boolean;
+  onChange: (enabled: boolean) => void;
+}
+
 export interface ExecutionAgentOptionsConfig {
   sections: readonly SessionOptionMenuSection[];
   onChange: (optionId: string, value: SessionOptionChoice) => void;
@@ -79,7 +84,7 @@ export interface ExecutionControlsProps {
   reasoning: ExecutionReasoningConfig;
   handoff?: ModelReasoningPickerHandoff;
   disabled?: boolean;
-  newThread?: boolean;
+  automatic?: ExecutionAutomaticConfig;
 }
 
 export const ExecutionControls = memo(function ExecutionControls({
@@ -91,11 +96,9 @@ export const ExecutionControls = memo(function ExecutionControls({
   reasoning,
   handoff,
   disabled,
-  newThread = false,
+  automatic,
 }: ExecutionControlsProps) {
-  const hideModelPicker =
-    (useSystemConfig().data?.generalSettings.hideModelPicker ?? false) &&
-    newThread;
+  const automaticEnabled = automatic?.enabled ?? false;
   const handleServiceTierChange = serviceTier?.onChange ?? (() => {});
   const selectedProviderId = provider.selectedId ?? "";
 
@@ -106,7 +109,7 @@ export const ExecutionControls = memo(function ExecutionControls({
     provider.options.length > 1,
   );
   const showModelPicker =
-    !hideModelPicker &&
+    !automaticEnabled &&
     (model.isLoading ||
       model.loadFailed ||
       model.options.length > 0 ||
@@ -116,6 +119,20 @@ export const ExecutionControls = memo(function ExecutionControls({
 
   return (
     <>
+      {automatic ? (
+        <label
+          className="flex shrink-0 cursor-pointer items-center gap-1.5 px-1 text-xs text-muted-foreground"
+          title="Auto lets a plugin or bb's defaults pick the model and reasoning for this thread. Turn it off to pick them yourself."
+        >
+          <Switch
+            checked={automatic.enabled}
+            onCheckedChange={automatic.onChange}
+            disabled={disabled}
+            aria-label="Pick the model automatically"
+          />
+          Auto
+        </label>
+      ) : null}
       {showModelPicker ? (
         <ModelReasoningPicker
           providerOptions={provider.options ?? []}

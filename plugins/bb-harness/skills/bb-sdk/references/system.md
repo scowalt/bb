@@ -500,7 +500,6 @@ Returns: `{ compactExpiredCache: boolean; serverMove: boolean; performanceDiagno
   confirmThreadArchive?: boolean;
   defaultProviderId: string | null;
   earlyAdopter?: boolean;
-  hideModelPicker?: boolean;
   idleProviderSessionTimeoutMinutes?: 0 | 10 | 30 | 5 | 60;
   keepHistoryAfterContextClear?: boolean;
   localNetworkEnabled: boolean;
@@ -527,7 +526,6 @@ Returns: `{ compactExpiredCache: boolean; serverMove: boolean; performanceDiagno
   confirmThreadArchive?: boolean;
   defaultProviderId: string | null;
   earlyAdopter?: boolean;
-  hideModelPicker?: boolean;
   idleProviderSessionTimeoutMinutes?: 0 | 10 | 30 | 5 | 60;
   keepHistoryAfterContextClear?: boolean;
   localNetworkEnabled: boolean;
