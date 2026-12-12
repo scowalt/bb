@@ -270,7 +270,10 @@ function buildKeyboardCommandRowModel({
   );
   const desktopOnly =
     commandBindings.length > 0 &&
-    commandBindings.every((binding) => binding.desktopOnly);
+    commandBindings.every(
+      (binding) =>
+        binding.desktopOnly || binding.when.none.includes("webSurface"),
+    );
   const conflicts = customized
     ? getShortcutConflicts(defaults, overrides, command, surface, platform)
     : [];
