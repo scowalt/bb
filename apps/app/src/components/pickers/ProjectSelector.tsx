@@ -35,6 +35,7 @@ import { useResetPickerScroll } from "@bb/shared-ui/hooks/use-reset-picker-scrol
 import {
   useAppCommandContext,
   useAppCommandHandler,
+  useAppCommandRunner,
   useAppCommandShortcut,
 } from "@/components/commands/AppCommandProvider";
 import { AppCommandShortcutHint } from "@/components/commands/AppCommandShortcutHint";
@@ -314,6 +315,19 @@ export function ProjectSelector({
     onChange(projectId);
     handleOpenChange(false);
   };
+  const commandRunner = useAppCommandRunner();
+  const handleToggleShortcut = (event: KeyboardEvent): boolean => {
+    if (!registerToggleCommand) return false;
+    const command = commandRunner.getShortcutCommand(event.nativeEvent, [
+      "projectPicker.toggle",
+    ]);
+    if (command === null || !commandRunner.dispatch(command, event.target)) {
+      return false;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    return true;
+  };
   const handleRecentDigit = (event: KeyboardEvent): void => {
     if (!showRecent || event.altKey || event.ctrlKey || event.metaKey) return;
     if (event.nativeEvent.isComposing || !/^[1-6]$/u.test(event.key)) return;
@@ -446,6 +460,7 @@ export function ProjectSelector({
           onValueChange={setHighlightedValue}
           onKeyDownCapture={(event) => {
             keyboardNavigationRef.current = true;
+            if (handleToggleShortcut(event)) return;
             handleRecentDigit(event);
           }}
           onPointerMoveCapture={() => {
