@@ -1247,4 +1247,104 @@ describe("warm worktree reconcile", () => {
     await expect.poll(() => fixture.created.length).toBe(1);
     await fixture.harness.lifecycle.dispose();
   });
+
+  it("rejects non-empty warm pool folders on a disabled project and masks stale hostSize and folders in status", async () => {
+    const { bb, harness } = createFakePluginHost({
+      pluginId: PLUGIN_ID,
+      sdk: {
+        environments: {
+          list: () => [],
+        },
+        projects: {
+          get: () => ({
+            id: PROJECT_ID,
+            name: "bb",
+            sources: [
+              {
+                id: "src_1",
+                type: "local_path",
+                hostId: HOST_ID,
+                path: SOURCE_PATH,
+                isDefault: true,
+              },
+            ],
+          }),
+          sources: {
+            experimental_folders: {
+              list: () => [
+                {
+                  id: "fld_1",
+                  projectSourceId: "src_1",
+                  path: "/code/api",
+                  createdAt: 1,
+                },
+              ],
+            },
+          },
+          list: () => [
+            {
+              id: PROJECT_ID,
+              name: "bb",
+              sources: [
+                {
+                  type: "local_path",
+                  hostId: HOST_ID,
+                  path: SOURCE_PATH,
+                  isDefault: true,
+                },
+              ],
+            },
+          ],
+        },
+        hosts: {
+          list: () => [{ id: HOST_ID, name: "Mac", status: "connected" }],
+        },
+      },
+    });
+    await bb.storage.kv.set("disabled-projects", [PROJECT_ID]);
+    await bb.storage.kv.set("warm-pools", [
+      {
+        projectId: PROJECT_ID,
+        size: 2,
+        hosts: { [HOST_ID]: 1 },
+        folders: { [HOST_ID]: ["/code/api"] },
+      },
+    ]);
+    await plugin(bb);
+
+    const status = warmPoolStatusSchema.parse(
+      await harness.callRpc("warmPoolStatus", {}),
+    );
+    expect(status.pools[0]?.size).toBe(0);
+    expect(status.pools[0]?.checkouts[0]).toMatchObject({
+      size: 0,
+      hostSize: null,
+      folders: [],
+    });
+
+    await expect(
+      harness.callRpc("setWarmPoolFolders", {
+        projectId: PROJECT_ID,
+        hostId: HOST_ID,
+        folders: ["/code/api"],
+      }),
+    ).rejects.toThrow(
+      "Worktrees are disabled for this project; enable worktrees before setting warm pool folders.",
+    );
+
+    const cleared = warmPoolStatusSchema.parse(
+      await harness.callRpc("setWarmPoolFolders", {
+        projectId: PROJECT_ID,
+        hostId: HOST_ID,
+        folders: [],
+      }),
+    );
+    expect(cleared.pools[0]?.checkouts[0]).toMatchObject({
+      size: 0,
+      hostSize: null,
+      folders: [],
+    });
+
+    await harness.lifecycle.dispose();
+  });
 });

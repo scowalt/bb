@@ -653,6 +653,12 @@ export default async function worktreePlugin(bb: BbPluginApi): Promise<void> {
           };
     },
     async create(context) {
+      if (disabledProjects.isDisabled(context.project.id)) {
+        return {
+          status: "failed",
+          message: `Worktrees are disabled for ${context.project.name}.`,
+        };
+      }
       const inputs = worktreeInputsSchema.parse(context.inputs);
       if ("kind" in inputs) {
         return adoptExistingWorktree(context, inputs.path);

@@ -69,6 +69,13 @@ export async function createDisabledProjects(args: {
     await bb.storage.kv.get<unknown>(DISABLED_PROJECTS_KEY),
   );
   const disabled = new Set(stored.success ? stored.data : []);
+  let queue: Promise<unknown> = Promise.resolve();
+
+  function enqueue<T>(work: () => Promise<T>): Promise<T> {
+    const run = queue.then(work, work);
+    queue = run.catch(() => undefined);
+    return run;
+  }
 
   function listDisabledIds(): string[] {
     return [...disabled].sort((left, right) => left.localeCompare(right));
@@ -91,29 +98,31 @@ export async function createDisabledProjects(args: {
     },
     listDisabledIds,
     status,
-    async setEnabled(projectId, enabled) {
-      if (projectId === PERSONAL_PROJECT_ID) {
-        throw new Error("Personal does not use git worktrees.");
-      }
-      const project = await bb.sdk.projects.get({ projectId });
-      if (project.kind === "personal") {
-        throw new Error("Personal does not use git worktrees.");
-      }
-      const next = new Set(disabled);
-      if (enabled) next.delete(projectId);
-      else next.add(projectId);
-      await bb.storage.kv.set(
-        DISABLED_PROJECTS_KEY,
-        [...next].sort((left, right) => left.localeCompare(right)),
-      );
-      if (enabled) disabled.delete(projectId);
-      else disabled.add(projectId);
-      if (!enabled) {
-        await onDisableProject(projectId);
-      }
-      await bb.experimental_environments.recheck();
-      bb.realtime.publish(DISABLED_PROJECTS_CHANGED_CHANNEL, {});
-      return status();
+    setEnabled(projectId, enabled) {
+      return enqueue(async () => {
+        if (projectId === PERSONAL_PROJECT_ID) {
+          throw new Error("Personal does not use git worktrees.");
+        }
+        const project = await bb.sdk.projects.get({ projectId });
+        if (project.kind === "personal") {
+          throw new Error("Personal does not use git worktrees.");
+        }
+        const next = new Set(disabled);
+        if (enabled) next.delete(projectId);
+        else next.add(projectId);
+        await bb.storage.kv.set(
+          DISABLED_PROJECTS_KEY,
+          [...next].sort((left, right) => left.localeCompare(right)),
+        );
+        if (enabled) disabled.delete(projectId);
+        else disabled.add(projectId);
+        if (!enabled) {
+          await onDisableProject(projectId);
+        }
+        await bb.experimental_environments.recheck();
+        bb.realtime.publish(DISABLED_PROJECTS_CHANGED_CHANNEL, {});
+        return status();
+      });
     },
   };
 }

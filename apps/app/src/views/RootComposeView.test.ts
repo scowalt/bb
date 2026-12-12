@@ -862,6 +862,81 @@ describe("resolveRootComposeEffectiveEnvironmentValue", () => {
     ).toBe("provider:project-checkout");
   });
 
+  it("falls back from remembered git-worktree to project-checkout when worktrees are unavailable on all machines", () => {
+    const unavailableOnPrimary: SystemEnvironmentProvider = {
+      ...worktreeProvider,
+      machineAvailability: {
+        host_1: {
+          status: "unavailable",
+          message: "Worktrees are disabled for bb.",
+        },
+      },
+    };
+    expect(
+      resolveRootComposeEffectiveEnvironmentValue({
+        selectedReuseEnvironment: null,
+        knownHostIds: new Set(["host_1"]),
+        environmentSelectionValue: "provider:git-worktree",
+        environmentProviders: [checkoutProvider, unavailableOnPrimary],
+        isProjectless: false,
+        primaryHostId: "host_1",
+        projectSources: [makeProjectSource("host_1")],
+        reuseThreadOptions: [],
+        reuseThreadOptionsLoading: false,
+      }),
+    ).toBe("provider:project-checkout");
+
+    const unavailableOnSecondary: SystemEnvironmentProvider = {
+      ...worktreeProvider,
+      machineAvailability: {
+        arcane: {
+          status: "unavailable",
+          message: "Worktrees are disabled for majesty-decomp.",
+        },
+      },
+    };
+    expect(
+      resolveRootComposeEffectiveEnvironmentValue({
+        selectedReuseEnvironment: null,
+        knownHostIds: new Set(["host_1", "arcane"]),
+        environmentSelectionValue: "provider:git-worktree",
+        environmentProviders: [checkoutProvider, unavailableOnSecondary],
+        isProjectless: false,
+        primaryHostId: "host_1",
+        projectSources: [makeProjectSource("arcane")],
+        reuseThreadOptions: [],
+        reuseThreadOptionsLoading: false,
+      }),
+    ).toBe("provider:project-checkout");
+
+    const availableOnAnotherHost: SystemEnvironmentProvider = {
+      ...worktreeProvider,
+      machineAvailability: {
+        host_1: {
+          status: "unavailable",
+          message: "No git repo",
+        },
+        arcane: { status: "available" },
+      },
+    };
+    expect(
+      resolveRootComposeEffectiveEnvironmentValue({
+        selectedReuseEnvironment: null,
+        knownHostIds: new Set(["host_1", "arcane"]),
+        environmentSelectionValue: "provider:git-worktree",
+        environmentProviders: [checkoutProvider, availableOnAnotherHost],
+        isProjectless: false,
+        primaryHostId: "host_1",
+        projectSources: [
+          makeProjectSource("host_1"),
+          makeProjectSource("arcane"),
+        ],
+        reuseThreadOptions: [],
+        reuseThreadOptionsLoading: false,
+      }),
+    ).toBe("provider:git-worktree");
+  });
+
   it("keeps a reuse environment only when it belongs to the selected project", () => {
     expect(
       resolveRootComposeEffectiveEnvironmentValue({

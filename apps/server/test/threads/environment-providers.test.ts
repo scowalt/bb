@@ -2525,11 +2525,11 @@ describe("environment provider listing", () => {
         });
       });
       expect(inspect).toHaveBeenCalledTimes(1);
-      expect(availability).not.toHaveBeenCalled();
+      expect(availability).toHaveBeenCalledTimes(1);
     });
   });
 
-  it("does not probe a disconnected machine", async () => {
+  it("does not report a disconnected machine as available without a live session", async () => {
     await withTestHarness(async (harness) => {
       const availability = vi.fn(() => ({ status: "available" as const }));
       installTarget({
@@ -2550,7 +2550,13 @@ describe("environment provider listing", () => {
         [host.id]: null,
       });
       await new Promise((resolve) => setTimeout(resolve, 0));
-      expect(availability).not.toHaveBeenCalled();
+      const later = await listProviders(
+        harness,
+        `projectId=${project.id}&hostId=${host.id}`,
+      );
+      expect(later.providers[0]?.machineAvailability).toEqual({
+        [host.id]: null,
+      });
     });
   });
 

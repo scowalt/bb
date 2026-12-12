@@ -227,6 +227,7 @@ export async function createWarmPools(args: {
   );
 
   function foldersOn(projectId: string, hostId: string): string[] {
+    if (isProjectDisabled(projectId)) return [];
     return hostFolders.get(projectId)?.get(hostId) ?? [];
   }
   const checkouts = new Map<string, CheckoutState>();
@@ -751,6 +752,7 @@ export async function createWarmPools(args: {
     const hostNames = new Map(hosts.map((entry) => [entry.id, entry.name]));
     return {
       pools: projects.map((project) => {
+        const disabled = isProjectDisabled(project.id);
         const own = members.filter(
           (member) =>
             member.projectId === project.id &&
@@ -759,9 +761,7 @@ export async function createWarmPools(args: {
         return {
           projectId: project.id,
           projectName: project.name,
-          size: isProjectDisabled(project.id)
-            ? 0
-            : (sizes.get(project.id) ?? 0),
+          size: disabled ? 0 : (sizes.get(project.id) ?? 0),
           ...(counters.get(project.id) ?? { handedOff: 0, missed: 0 }),
           checkouts: project.sources
             .filter((source) => source.type === "local_path")
@@ -777,8 +777,10 @@ export async function createWarmPools(args: {
                 hostName: hostNames.get(source.hostId) ?? source.hostId,
                 path: source.path,
                 size: sizeOn(project.id, source.hostId),
-                hostSize: hostSizes.get(project.id)?.get(source.hostId) ?? null,
-                folders: foldersOn(project.id, source.hostId),
+                hostSize: disabled
+                  ? null
+                  : (hostSizes.get(project.id)?.get(source.hostId) ?? null),
+                folders: disabled ? [] : foldersOn(project.id, source.hostId),
                 ready: onHost.filter((member) => member.status === "ready")
                   .length,
                 preparing: onHost.filter(isPreparing).length,
@@ -1042,6 +1044,11 @@ export async function createWarmPools(args: {
     },
     async setFolders(projectId, hostId, folders) {
       const requested = poolFoldersSchema.parse([...folders]);
+      if (requested.length > 0 && isProjectDisabled(projectId)) {
+        throw new Error(
+          "Worktrees are disabled for this project; enable worktrees before setting warm pool folders.",
+        );
+      }
       const project = await bb.sdk.projects.get({ projectId });
       const source = project.sources.find(
         (candidate) =>

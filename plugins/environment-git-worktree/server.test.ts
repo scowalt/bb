@@ -1058,4 +1058,71 @@ describe("per-project worktree opt-out", () => {
 
     await harness.lifecycle.dispose();
   });
+
+  it("serializes concurrent setProjectWorktreesEnabled calls so both disabled projects survive in KV", async () => {
+    const { bb, harness } = createFakePluginHost({
+      sdk: projectsSdk(),
+    });
+    const originalSet = bb.storage.kv.set.bind(bb.storage.kv);
+    vi.spyOn(bb.storage.kv, "set").mockImplementation(async (key, value) => {
+      if (key === "disabled-projects") {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      return originalSet(key, value);
+    });
+    await plugin(bb);
+
+    await Promise.all([
+      harness.callRpc("setProjectWorktreesEnabled", {
+        projectId: PROJECT_ID,
+        enabled: false,
+      }),
+      harness.callRpc("setProjectWorktreesEnabled", {
+        projectId: OTHER_PROJECT.id,
+        enabled: false,
+      }),
+    ]);
+
+    expect(await bb.storage.kv.get("disabled-projects")).toEqual([
+      PROJECT_ID,
+      OTHER_PROJECT.id,
+    ]);
+    expect(await harness.callRpc("projectWorktreeSettings", {})).toEqual({
+      projects: [
+        { projectId: PROJECT_ID, projectName: "bb", worktreesEnabled: false },
+        {
+          projectId: OTHER_PROJECT.id,
+          projectName: "docs",
+          worktreesEnabled: false,
+        },
+      ],
+    });
+
+    await harness.lifecycle.dispose();
+  });
+
+  it("fails create directly for a disabled project without invoking the host, while still allowing restore", async () => {
+    const fixture = await setup(undefined, projectsSdk());
+    await fixture.harness.callRpc("setProjectWorktreesEnabled", {
+      projectId: PROJECT_ID,
+      enabled: false,
+    });
+
+    expect(await fixture.provider.create(fixture.context)).toEqual({
+      status: "failed",
+      message: "Worktrees are disabled for bb.",
+    });
+    expect(fixture.harness.experimental_hostRpcCalls).toHaveLength(0);
+
+    const restored = await fixture.restore(
+      restoreContext(fixture.context, "bb/original-thread"),
+    );
+    expect(restored).toMatchObject({
+      status: "created",
+      path: WORKTREE_PATH,
+    });
+    expect(fixture.harness.experimental_hostRpcCalls[0]?.method).toBe("create");
+
+    await fixture.harness.lifecycle.dispose();
+  });
 });
