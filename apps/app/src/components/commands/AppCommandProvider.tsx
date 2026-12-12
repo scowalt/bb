@@ -89,6 +89,7 @@ const EMPTY_CONTEXT: AppCommandContext = {
   terminalFocus: false,
   browserFocus: false,
   modelPickerOpen: false,
+  projectPickerOpen: false,
   questionOpen: false,
   questionFocus: false,
   promptAvailable: false,
@@ -452,7 +453,7 @@ export function AppCommandProvider({ children }: { children: ReactNode }) {
         ) {
           continue;
         }
-        if (!dispatch(binding.command, event.target)) return false;
+        if (!dispatch(binding.command, event.target)) continue;
         event.preventDefault();
         event.stopPropagation();
         return true;
