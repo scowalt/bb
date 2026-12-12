@@ -507,3 +507,108 @@ describe("warm worktree hint", () => {
     ).toBeTruthy();
   });
 });
+
+describe("project worktrees settings section", () => {
+  function settingsSlot() {
+    const registration = app.settingsSections.find(
+      (candidate) => candidate.id === "project-worktrees",
+    );
+    if (registration === undefined) {
+      throw new Error(
+        "the project-worktrees settings section was not registered",
+      );
+    }
+    return registration;
+  }
+
+  it("registers the Worktrees section above Warm worktrees", () => {
+    expect(app.settingsSections.map((section) => section.id)).toEqual([
+      "project-worktrees",
+      "warm-worktrees",
+    ]);
+  });
+
+  it("renders projects and toggles worktrees via RPC and realtime updates", async () => {
+    let projects = [
+      { projectId: "project-1", projectName: "App", worktreesEnabled: true },
+      { projectId: "project-2", projectName: "Docs", worktreesEnabled: false },
+    ];
+    const setEnabled = vi.fn(
+      (input: { projectId: string; enabled: boolean }) => {
+        projects = projects.map((project) =>
+          project.projectId === input.projectId
+            ? { ...project, worktreesEnabled: input.enabled }
+            : project,
+        );
+        return { projects };
+      },
+    );
+
+    const service = fakeService(Worktrees, {
+      projectWorktreeSettings: () => ({ projects }),
+      setProjectWorktreesEnabled: (input) => setEnabled(input),
+    });
+    const slot = renderSlot(settingsSlot(), {}, { services: [service] });
+
+    const appSwitch = await slot.findByRole("switch", {
+      name: "App worktrees",
+    });
+    const docsSwitch = slot.getByRole("switch", { name: "Docs worktrees" });
+    expect(appSwitch.getAttribute("aria-checked")).toBe("true");
+    expect(docsSwitch.getAttribute("aria-checked")).toBe("false");
+
+    fireEvent.click(appSwitch);
+    await waitFor(() => {
+      expect(setEnabled).toHaveBeenCalledWith({
+        projectId: "project-1",
+        enabled: false,
+      });
+      expect(appSwitch.getAttribute("aria-checked")).toBe("false");
+    });
+
+    projects = projects.map((project) =>
+      project.projectId === "project-2"
+        ? { ...project, worktreesEnabled: true }
+        : project,
+    );
+    act(() => {
+      service.refresh("projectWorktreeSettings", {});
+    });
+    await waitFor(() => {
+      expect(docsSwitch.getAttribute("aria-checked")).toBe("true");
+    });
+  });
+
+  it("shows an error alert when toggling fails", async () => {
+    const slot = renderSlot(
+      settingsSlot(),
+      {},
+      {
+        services: [
+          fakeService(Worktrees, {
+            projectWorktreeSettings: () => ({
+              projects: [
+                {
+                  projectId: "project-1",
+                  projectName: "App",
+                  worktreesEnabled: true,
+                },
+              ],
+            }),
+            setProjectWorktreesEnabled: () => {
+              throw new Error("save failed");
+            },
+          }),
+        ],
+      },
+    );
+
+    const appSwitch = await slot.findByRole("switch", {
+      name: "App worktrees",
+    });
+    fireEvent.click(appSwitch);
+    await waitFor(() => {
+      expect(slot.getByRole("alert").textContent).toContain("save failed");
+    });
+  });
+});
