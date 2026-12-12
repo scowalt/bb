@@ -2649,20 +2649,23 @@ export function PromptBoxInternal({
     [dismissComposerMenu, popups],
   );
 
-  const focusEnd = useCallback(() => {
-    if (isPointerCoarse) {
+  const focusEnd = useCallback(
+    (options?: { allowCoarsePointer?: boolean }) => {
+      if (isPointerCoarse && options?.allowCoarsePointer !== true) {
+        pendingFocusEndRef.current = false;
+        return;
+      }
+      const currentEditor = editorRef.current;
+      if (!currentEditor || currentEditor.isDestroyed) {
+        pendingFocusEndRef.current = true;
+        return;
+      }
       pendingFocusEndRef.current = false;
-      return;
-    }
-    const currentEditor = editorRef.current;
-    if (!currentEditor || currentEditor.isDestroyed) {
-      pendingFocusEndRef.current = true;
-      return;
-    }
-    pendingFocusEndRef.current = false;
-    focusEditorAtEnd(currentEditor);
-    scheduleRevealEditorSelection();
-  }, [isPointerCoarse, scheduleRevealEditorSelection]);
+      focusEditorAtEnd(currentEditor);
+      scheduleRevealEditorSelection();
+    },
+    [isPointerCoarse, scheduleRevealEditorSelection],
+  );
 
   const insertTextAtCursor = useCallback(
     (rawText: string) => {
