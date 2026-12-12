@@ -13,6 +13,7 @@ import {
   isMacKeyboardPlatform,
   normalizeAppShortcutInputKey,
   type KeyboardCommandId,
+  type KeyboardSurface,
   type AppDefaultKeybindings,
   type AppKeybindingOverrides,
   type AppShortcut,
@@ -98,7 +99,7 @@ export function getCommandShortcut(
   defaults: AppDefaultKeybindings,
   overrides: AppKeybindingOverrides,
   command: KeyboardCommandId,
-  isDesktop: boolean,
+  surface: KeyboardSurface,
   platform: string,
 ): AppShortcut | null {
   let defaultShortcut: AppShortcut | null = null;
@@ -107,7 +108,7 @@ export function getCommandShortcut(
     const binding = defaults[index];
     if (
       binding?.command === command &&
-      isAppKeybindingAvailableForClient(binding, { isDesktop, platform })
+      isAppKeybindingAvailableForClient(binding, { surface, platform })
     ) {
       available = true;
       defaultShortcut = binding.shortcut;
@@ -126,13 +127,13 @@ export function getCommandShortcut(
 export function isAppCommandAvailableForClient(
   defaults: AppDefaultKeybindings,
   command: KeyboardCommandId,
-  isDesktop: boolean,
+  surface: KeyboardSurface,
   platform: string,
 ): boolean {
   return defaults.some(
     (binding) =>
       binding.command === command &&
-      isAppKeybindingAvailableForClient(binding, { isDesktop, platform }),
+      isAppKeybindingAvailableForClient(binding, { surface, platform }),
   );
 }
 
@@ -186,14 +187,14 @@ export function getShortcutConflicts(
   defaults: AppDefaultKeybindings,
   overrides: AppKeybindingOverrides,
   command: KeyboardCommandId,
-  isDesktop: boolean,
+  surface: KeyboardSurface,
   platform: string,
 ): KeyboardCommandId[] {
   const shortcut = getCommandShortcut(
     defaults,
     overrides,
     command,
-    isDesktop,
+    surface,
     platform,
   );
   if (shortcut === null) return [];
@@ -207,7 +208,7 @@ export function getShortcutConflicts(
         defaults,
         overrides,
         candidate,
-        isDesktop,
+        surface,
         platform,
       );
       return (

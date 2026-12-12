@@ -8,6 +8,7 @@ import {
   type AppKeybindingOverrides,
   type AppShortcut,
   type KeyboardCommandId,
+  type KeyboardSurface,
 } from "@bb/domain";
 import { canAppKeybindingsFireTogether } from "./app-keybindings";
 
@@ -34,14 +35,14 @@ export function shortcutsConflict(
 export function resolvePluginCommandDefaults(
   defaults: AppDefaultKeybindings,
   overrides: AppKeybindingOverrides,
-  isDesktop: boolean,
+  surface: KeyboardSurface,
   platform: string,
   bundledCommands: ReadonlySet<KeyboardCommandId>,
 ): {
   defaults: AppDefaultKeybindings;
   conflicts: ReadonlyMap<KeyboardCommandId, readonly KeyboardCommandId[]>;
 } {
-  const client = { isDesktop, platform };
+  const client = { surface, platform };
   const effective = applyAppKeybindingOverrides(defaults, overrides).filter(
     (binding) => isAppKeybindingAvailableForClient(binding, client),
   );

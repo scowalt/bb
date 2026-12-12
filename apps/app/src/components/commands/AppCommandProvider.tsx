@@ -28,6 +28,7 @@ import { useSystemConfig } from "@/hooks/queries/system-queries";
 import { getBbDesktopInfo } from "@/lib/bb-desktop";
 import {
   browserPlatform,
+  keyboardSurface,
   isAppCommandWhenSatisfied,
   isEditableKeyboardTarget,
   isTypeaheadKeyboardTarget,
@@ -116,7 +117,7 @@ export function AppCommandProvider({ children }: { children: ReactNode }) {
   const showKeyboardHints =
     systemConfig.data?.generalSettings?.showKeyboardHints ??
     defaultAppSettings.showKeyboardHints;
-  const isDesktop = getBbDesktopInfo() !== null;
+  const surface = keyboardSurface();
   const [isShortcutHintModifierHeld, setIsShortcutHintModifierHeld] =
     useState(false);
   const modifierHoldTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
@@ -334,7 +335,7 @@ export function AppCommandProvider({ children }: { children: ReactNode }) {
       next.questionFocus =
         target instanceof HTMLElement &&
         target.closest("[data-question-form]") !== null;
-      next.webSurface = !isDesktop;
+      next.webSurface = surface === "web";
       next.macPlatform = keyboardPlatform(browserPlatform()) === "mac";
       next.windowsPlatform = keyboardPlatform(browserPlatform()) === "windows";
       next.linuxPlatform = keyboardPlatform(browserPlatform()) === "linux";
@@ -343,7 +344,7 @@ export function AppCommandProvider({ children }: { children: ReactNode }) {
       }
       return next;
     },
-    [isDesktop],
+    [surface],
   );
 
   const isCommandAvailable = useCallback(
@@ -361,7 +362,7 @@ export function AppCommandProvider({ children }: { children: ReactNode }) {
         (binding) =>
           binding.command === command &&
           isAppKeybindingAvailableForClient(binding, {
-            isDesktop,
+            surface,
             platform: browserPlatform(),
           }),
       );
@@ -371,7 +372,7 @@ export function AppCommandProvider({ children }: { children: ReactNode }) {
         isAppCommandWhenSatisfied(binding, context, focusedPluginPageId()),
       );
     },
-    [currentContext, defaultKeybindings, focusedPluginPageId, isDesktop],
+    [currentContext, defaultKeybindings, focusedPluginPageId, surface],
   );
 
   const getShortcut = useCallback(
@@ -382,7 +383,7 @@ export function AppCommandProvider({ children }: { children: ReactNode }) {
         if (
           candidate?.command === command &&
           isAppKeybindingAvailableForClient(candidate, {
-            isDesktop,
+            surface,
             platform: browserPlatform(),
           })
         ) {
@@ -392,7 +393,7 @@ export function AppCommandProvider({ children }: { children: ReactNode }) {
       }
       return binding?.shortcut ?? null;
     },
-    [isDesktop, keybindings],
+    [surface, keybindings],
   );
 
   const getShortcutCommand = useCallback(
@@ -410,7 +411,7 @@ export function AppCommandProvider({ children }: { children: ReactNode }) {
           candidate &&
           commands.includes(candidate.command) &&
           isAppKeybindingAvailableForClient(candidate, {
-            isDesktop,
+            surface,
             platform: browserPlatform(),
           }) &&
           matchesAppShortcut(event, candidate.shortcut, isMac)
@@ -420,7 +421,7 @@ export function AppCommandProvider({ children }: { children: ReactNode }) {
       }
       return null;
     },
-    [isDesktop, keybindings],
+    [surface, keybindings],
   );
 
   const handleKeyboardEvent = useCallback(
@@ -438,7 +439,7 @@ export function AppCommandProvider({ children }: { children: ReactNode }) {
         if (!binding) continue;
         if (
           !isAppKeybindingAvailableForClient(binding, {
-            isDesktop,
+            surface,
             platform: browserPlatform(),
           })
         ) {
@@ -458,7 +459,7 @@ export function AppCommandProvider({ children }: { children: ReactNode }) {
       }
       return false;
     },
-    [currentContext, dispatch, focusedPluginPageId, isDesktop],
+    [currentContext, dispatch, focusedPluginPageId, surface],
   );
 
   useEffect(() => {
