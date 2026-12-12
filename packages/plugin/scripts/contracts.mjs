@@ -17,6 +17,7 @@ const serviceMembers = "a service can also have components and hooks";
 const nowInServices = `BranchPicker CollapsibleStackCard ComposerRoot DetailRow Diff FailedVoiceRecordings FileLink FilePreview FollowUpComposer Icon ImageLightbox InfoList InfoListRow InfoSection Markdown NewThreadComposer PanelTabIcon PermissionModePicker PluginIcon PromptMentionIcon ProviderIcon ProviderModelPicker ShortcutHint SidebarNavigationIcon SourceCode ThreadActionsContextMenu ThreadActionsMenu ThreadChat ThreadContextCardRow ThreadInfo ThreadInfoEnvironmentRows ThreadRowMetadata ThreadStatusGlyph ThreadTitle ThreadTitleText UrlLink VoiceInputButton VoiceInputTextarea VoiceRecordingBar WideBlock copyToClipboard getApplicationLinkApprovals hasServers revokeApplicationLinkApproval saveFile showErrorToast useActiveComposer useAppPanel useArchiveEnvironmentThreads useBbContext useBranches useCanOpenFileExternally useCheckoutState useCodeTheme useCommandShortcut useComposer useComposerCommandSearch useComposerContributions useComposerMentionSearch useComposerRenderer useComposers useConversationOutline useEnvironment useEnvironmentProviders useExperiment useFixedTabTarget usePanelTabs usePluginId useProviderIconLabel useQuestionFormHost useRealtimeConnectionState useServers useSettings useSidebarNavigation useSidebarNavigationSplit useSidebarSplitLayout useSidebarThreadDraft useSidebarThreadDraftIds useSidebarThreadRowStatus useSidebarThreadRowStatuses useSidebarThreadShortcut useSidebarThreadSplit useSidebarThreads useTabVisible useThreadActionRegistrations useThreadActions useThreadExtensionState useThreadStorageFiles useThreadTitleDisplayText useTimelineViewport`;
 const accessProblems =
   "problem can also say that sharing is off or that the person was removed";
+const projectPickerShortcut = "the project picker has a shortcut of its own";
 const oneSnapshot =
   "every value that can be followed has the shape of Snapshot";
 
@@ -69,6 +70,8 @@ const api = {
     "@get-bb/plugin/server: DispatchContext": plainFields,
     "server.Access.session": accessProblems,
     "app.Access.session": accessProblems,
+    "server.System.config": projectPickerShortcut,
+    "server.System.settings.replaceKeyboard": projectPickerShortcut,
     "server.Providers.states": plainFields,
     "server.Providers.state": plainFields,
     "server.Threads.timeline.list": plainFields,

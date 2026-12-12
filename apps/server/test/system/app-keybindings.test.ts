@@ -288,10 +288,56 @@ describe("app keybindings", () => {
         commandPair(paneCommand, THREAD_JUMP_APP_COMMAND_IDS[index]),
     );
     const allowedCollisions = DEFAULT_KEYBINDING_CLIENTS.flatMap((client) =>
-      intentionalCommandPairs.map((pair) => `${client.name}:${pair}`),
+      [
+        ...intentionalCommandPairs,
+        commandPair("palette.open", "projectPicker.toggle"),
+      ].map((pair) => `${client.name}:${pair}`),
     );
     expect([...actualCollisions].sort()).toEqual(allowedCollisions.sort());
   });
+
+  it.each(DEFAULT_KEYBINDING_CLIENTS)(
+    "Mod+Shift+P toggles the project picker ahead of the command palette in a composer: $name",
+    (client) => {
+      const input = {
+        key: "p",
+        code: "KeyP",
+        metaKey: client.isMac,
+        ctrlKey: !client.isMac,
+        altKey: false,
+        shiftKey: true,
+      };
+      const commandsFor = (active: readonly string[]) =>
+        applyAppKeybindingOverrides(DEFAULT_APP_KEYBINDINGS, [])
+          .filter(
+            (binding) =>
+              isAppKeybindingAvailableForClient(binding, client) &&
+              matchesAppShortcut(input, binding.shortcut, client.isMac) &&
+              binding.when.all.every((key) => active.includes(key)) &&
+              !binding.when.none.some((key) => active.includes(key)),
+          )
+          .map((binding) => binding.command);
+      const surface = [
+        "mainSurface",
+        ...(client.surface === "web" ? ["webSurface"] : []),
+        ...(client.isMac ? ["macPlatform"] : []),
+      ];
+
+      expect(commandsFor(surface)).toEqual(["palette.open"]);
+      expect(commandsFor([...surface, "promptAvailable"]).at(-1)).toBe(
+        "projectPicker.toggle",
+      );
+      expect(commandsFor([...surface, "projectPickerOpen"]).at(-1)).toBe(
+        "projectPicker.toggle",
+      );
+      expect(commandsFor([...surface, "promptAvailable", "modalOpen"])).toEqual(
+        [],
+      );
+      expect(
+        commandsFor([...surface, "promptAvailable", "terminalFocus"]),
+      ).toEqual(["palette.open"]);
+    },
+  );
 
   it.each([
     ["desktop-mac", "Mod+N", [], "thread.new"],

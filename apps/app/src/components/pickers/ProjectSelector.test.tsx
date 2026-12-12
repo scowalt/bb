@@ -1,9 +1,15 @@
 // @vitest-environment jsdom
 
 import { useState } from "react";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ProjectSelector } from "./ProjectSelector";
+import { ProjectSelector, type ProjectSelectorOption } from "./ProjectSelector";
 import { expectNonmodalPicker } from "@/test/nonmodal-picker";
 
 const PROJECTS = [
@@ -355,5 +361,184 @@ describe("ProjectSelector", () => {
         .getByRole("option", { name: "Agent chooses" })
         .getAttribute("aria-current"),
     ).toBe("true");
+  });
+
+  describe("recent-first menu", () => {
+    const NOW = new Date("2026-12-12T12:00:00Z").getTime();
+    const MINUTE = 60_000;
+    const HOUR = 60 * MINUTE;
+    const DAY = 24 * HOUR;
+    const SKYLINE_FOLDERS = ["/home/scowalt/Code/skyline"];
+    const SCOTT_PROJECTS: readonly ProjectSelectorOption[] = [
+      { id: "bb", name: "bb", lastStartedAt: NOW - 4 * DAY },
+      { id: "bb-next", name: "bb-plugin-next-prompt" },
+      { id: "dataline", name: "dataline", lastStartedAt: NOW - 3 * DAY },
+      {
+        id: "finance",
+        name: "finance",
+        folders: ["/home/ScoBot/ScoBot/finance"],
+      },
+      { id: "fitness", name: "fitness", lastStartedAt: NOW - 5 * MINUTE },
+      { id: "food", name: "food", lastStartedAt: NOW - 2 * DAY },
+      {
+        id: "mission",
+        name: "mission-control",
+        lastStartedAt: NOW - 3 * HOUR,
+      },
+      { id: "nailbiter", name: "nailbiter", lastStartedAt: NOW - 8 * DAY },
+      {
+        id: "scobot",
+        name: "ScoBot",
+        folders: ["/home/ScoBot/ScoBot"],
+        lastStartedAt: NOW - 1 * DAY,
+      },
+      { id: "skyline-upper", name: "Skyline", folders: SKYLINE_FOLDERS },
+      { id: "skyline-lower", name: "skyline", folders: SKYLINE_FOLDERS },
+      { id: "travel", name: "travel", lastStartedAt: NOW - 20 * DAY },
+    ];
+
+    function renderMenu(
+      projects: readonly ProjectSelectorOption[] = SCOTT_PROJECTS,
+      onChange: (projectId: string | null) => void = vi.fn(),
+    ) {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(NOW);
+      render(
+        <ProjectSelector
+          projects={projects}
+          value="finance"
+          onChange={onChange}
+          allowNoProject
+          defaultOpen
+          modal={false}
+        />,
+      );
+      return screen.getByRole("combobox", { name: "Search projects" });
+    }
+
+    function rowNames(group: string): string[] {
+      return within(screen.getByRole("group", { name: group }))
+        .getAllByRole("option")
+        .map((option) => option.textContent ?? "");
+    }
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("opens on the six newest projects with their age and digit, then every other project once", () => {
+      renderMenu();
+
+      expect(rowNames("Recent")).toEqual([
+        "fitness5m1",
+        "mission-control3h2",
+        "ScoBot1d3",
+        "food2d4",
+        "dataline3d5",
+        "bb4d6",
+      ]);
+      expect(rowNames("All projects")).toEqual([
+        "bb-plugin-next-prompt",
+        "finance",
+        "nailbiter",
+        "Skyline",
+        "skyline",
+        "travel",
+      ]);
+      expect(
+        screen.getByRole("option", { name: "Don't work in a project" }),
+      ).toBeTruthy();
+    });
+
+    it("picks a recent project with its digit and ignores digits it has no row for", () => {
+      const onChange = vi.fn();
+      const search = renderMenu(SCOTT_PROJECTS.slice(0, 7), onChange);
+
+      fireEvent.keyDown(search, { key: "6" });
+      expect(onChange).not.toHaveBeenCalled();
+      fireEvent.keyDown(search, { key: "2", metaKey: true });
+      expect(onChange).not.toHaveBeenCalled();
+      fireEvent.keyDown(search, { key: "2" });
+
+      expect(onChange).toHaveBeenCalledExactlyOnceWith("mission");
+      expect(screen.queryByRole("combobox")).toBeNull();
+    });
+
+    it("searches digits once the search box has text", () => {
+      const onChange = vi.fn();
+      const search = renderMenu(
+        [...SCOTT_PROJECTS, { id: "p2", name: "project 2" }],
+        onChange,
+      );
+
+      fireEvent.change(search, { target: { value: "project " } });
+      fireEvent.keyDown(search, { key: "2" });
+      fireEvent.change(search, { target: { value: "project 2" } });
+
+      expect(onChange).not.toHaveBeenCalled();
+      expect(screen.getByRole("option", { name: "project 2" })).toBeTruthy();
+      expect(screen.queryByRole("group", { name: "Recent" })).toBeNull();
+    });
+
+    it("finds both skyline projects by their folder, with the folder shown", () => {
+      const search = renderMenu();
+
+      fireEvent.change(search, { target: { value: "code/sky" } });
+
+      expect(
+        screen.getAllByRole("option").map((option) => option.textContent),
+      ).toEqual([
+        "SkylineCode/skyline",
+        "skylineCode/skyline",
+        "Don't work in a project",
+      ]);
+    });
+
+    it("matches only the last two folder segments", () => {
+      const search = renderMenu();
+
+      fireEvent.change(search, { target: { value: "home" } });
+
+      expect(screen.getByText("No projects found")).toBeTruthy();
+    });
+
+    it("ranks name matches above folder-only matches", () => {
+      const search = renderMenu([
+        {
+          id: "notes",
+          name: "notes",
+          folders: ["/home/scowalt/Code/finance-notes"],
+        },
+        { id: "finance", name: "finance", folders: ["/srv/ledger"] },
+        ...SCOTT_PROJECTS.filter(({ id }) => id !== "finance").slice(0, 5),
+      ]);
+
+      fireEvent.change(search, { target: { value: "financ" } });
+
+      expect(
+        screen
+          .getAllByRole("option")
+          .slice(0, 2)
+          .map((option) => option.textContent),
+      ).toEqual(["financesrv/ledger", "notesCode/finance-notes"]);
+    });
+
+    it.each([
+      [
+        "no project carries a start time",
+        PROJECTS.map(({ id, name }) => ({ id, name })),
+      ],
+      [
+        "only folders are given",
+        PROJECTS.map(({ id, name }) => ({ id, name, folders: ["/a/b"] })),
+      ],
+    ])("keeps today's flat menu when %s", (_label, projects) => {
+      renderMenu(projects);
+
+      expect(screen.queryByRole("group", { name: "Recent" })).toBeNull();
+      expect(rowNames("Project")).toEqual(
+        PROJECTS.map(({ name }) => expect.stringContaining(name)),
+      );
+    });
   });
 });
