@@ -23,7 +23,6 @@
   "apps/app/src/hooks/useSustainedFlag.ts",
   "apps/app/src/lib/command-palette/palette-thread-search-window.ts",
   "apps/app/src/lib/core-contribution-parts.ts",
-  "apps/app/src/lib/plugin-command-keybindings.test.ts",
   "apps/app/src/lib/sidebar-thread-entries.test.tsx",
   "apps/app/src/lib/stored-order.ts",
   "apps/app/src/lib/thread-row-metadata-store.ts",

@@ -30,7 +30,7 @@ export function resolveDesktopBrowserAppCommand({
     if (
       !binding ||
       !isAppKeybindingAvailableForClient(binding, {
-        isDesktop: true,
+        surface: "desktop",
         platform,
       }) ||
       (!binding.when.all.includes("browserFocus") &&
