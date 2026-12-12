@@ -344,6 +344,7 @@ const DefaultNewThreadComposer = memo(function DefaultNewThreadComposer({
               disabled={project.disabled}
               isLoading={project.isLoading}
               showChevronWhenDisabled={project.showChevronWhenDisabled}
+              registerToggleCommand
               className="shrink-0"
             />
           ) : null}
