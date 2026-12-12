@@ -386,13 +386,13 @@ export const DEFAULT_APP_KEYBINDINGS: AppDefaultKeybindings = [
   binding(
     "projectPicker.toggle",
     "p",
-    { mod: true, shift: true },
+    { mod: true, alt: true },
     composerWithoutModal,
   ),
   binding(
     "projectPicker.toggle",
     "p",
-    { mod: true, shift: true },
+    { mod: true, alt: true },
     projectPickerOpenOnly,
   ),
   binding(
