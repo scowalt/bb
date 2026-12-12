@@ -67,7 +67,10 @@ export function resolveDesktopReloadShortcut(
       binding === undefined ||
       (binding.command !== "window.reload" &&
         binding.command !== "window.forceReload") ||
-      !isAppKeybindingAvailableForClient(binding, { isDesktop: true, platform })
+      !isAppKeybindingAvailableForClient(binding, {
+        surface: "desktop",
+        platform,
+      })
     ) {
       continue;
     }
