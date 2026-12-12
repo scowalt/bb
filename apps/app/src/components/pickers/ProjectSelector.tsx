@@ -1,5 +1,6 @@
 import {
   useCallback,
+  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -53,6 +54,7 @@ import {
 
 const PROJECT_SEARCH_MIN_OPTIONS = 5;
 const NO_HIGHLIGHT_VALUE = "__project-picker-idle__";
+const NO_PROJECT_VALUE = "no-project";
 const PROJECT_PICKER_ITEM_CLASS_NAME =
   "py-[0.3125rem] text-xs max-md:pointer-coarse:py-2";
 const RECENT_PROJECT_LIMIT = 6;
@@ -90,6 +92,10 @@ export interface ProjectSelectorCreateProjectConfig {
   isCreating?: boolean;
 }
 
+export interface ProjectSelectorOpenRequest {
+  onHandled: () => void;
+}
+
 interface ProjectSelectorProps {
   projects: readonly ProjectSelectorOption[];
   value: string | null;
@@ -107,6 +113,8 @@ interface ProjectSelectorProps {
   defaultOpen?: boolean;
   modal?: boolean;
   registerToggleCommand?: boolean;
+  openRequest?: ProjectSelectorOpenRequest;
+  onCloseFocus?: () => void;
 }
 
 interface ScrollableProjectListProps {
@@ -212,6 +220,8 @@ export function ProjectSelector({
   defaultOpen,
   modal = false,
   registerToggleCommand = false,
+  openRequest,
+  onCloseFocus,
 }: ProjectSelectorProps) {
   const [open, setOpen] = useState(defaultOpen ?? false);
   const [searchQuery, setSearchQuery] = useState("");
@@ -219,6 +229,13 @@ export function ProjectSelector({
   const commandRef = useRef<HTMLDivElement>(null);
   const keyboardNavigationRef = useRef(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const openedWithoutPointerRef = useRef(false);
+  const focusSearchOnOpenRef = useRef(false);
+  const closedByOutsideInteractionRef = useRef(false);
+  const holdFocusUntilUsedRef = useRef(false);
+  const handledOpenRequestRef = useRef<ProjectSelectorOpenRequest | undefined>(
+    undefined,
+  );
   const listRef = useResetPickerScroll<HTMLDivElement>(searchQuery);
   const [listElement, setListElement] = useState<HTMLDivElement | null>(null);
   const { scrollRef, belowOverflow } = useScrollOverflowState<HTMLDivElement>({
@@ -303,14 +320,61 @@ export function ProjectSelector({
     (Boolean(createProjectAction) ||
       allowNoProject ||
       allProjectsValue !== undefined);
+  const currentRowValue =
+    selected?.id ??
+    fallback?.id ??
+    (noProjectSelected
+      ? NO_PROJECT_VALUE
+      : allProjectsSelected
+        ? allProjectsValue
+        : undefined) ??
+    NO_HIGHLIGHT_VALUE;
   const handleOpenChange = (nextOpen: boolean) => {
-    if (nextOpen) setNow(Date.now());
+    if (nextOpen) {
+      setNow(Date.now());
+      closedByOutsideInteractionRef.current = false;
+    } else {
+      focusSearchOnOpenRef.current = false;
+      holdFocusUntilUsedRef.current = false;
+    }
     setOpen(nextOpen);
     setHighlightedValue(NO_HIGHLIGHT_VALUE);
     if (!nextOpen) {
       setSearchQuery("");
     }
   };
+  const handlePointerOpenChange = (nextOpen: boolean) => {
+    if (nextOpen) openedWithoutPointerRef.current = false;
+    handleOpenChange(nextOpen);
+  };
+  useEffect(() => {
+    if (
+      openRequest === undefined ||
+      handledOpenRequestRef.current === openRequest
+    )
+      return;
+    if (isLoading && !disabledProp) return;
+    handledOpenRequestRef.current = openRequest;
+    if (!disabledProp) {
+      openedWithoutPointerRef.current = true;
+      focusSearchOnOpenRef.current = true;
+      holdFocusUntilUsedRef.current = true;
+      keyboardNavigationRef.current = true;
+      closedByOutsideInteractionRef.current = false;
+      setNow(Date.now());
+      setSearchQuery("");
+      setHighlightedValue(currentRowValue);
+      setOpen(true);
+    }
+    openRequest.onHandled();
+  }, [currentRowValue, disabledProp, isLoading, openRequest]);
+  useEffect(() => {
+    if (!open || !focusSearchOnOpenRef.current) return;
+    const frame = window.requestAnimationFrame(() => {
+      (showSearch ? searchInputRef : commandRef).current?.focus();
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [open, showSearch]);
   const selectProject = (projectId: string | null) => {
     onChange(projectId);
     handleOpenChange(false);
@@ -380,6 +444,7 @@ export function ProjectSelector({
         ...resolveCommandScope(target),
       });
       if (action === "ignore") return false;
+      if (action === "open") openedWithoutPointerRef.current = true;
       handleOpenChange(action === "open");
       return true;
     },
@@ -388,7 +453,7 @@ export function ProjectSelector({
   );
 
   return (
-    <Popover open={open} onOpenChange={handleOpenChange} modal={modal}>
+    <Popover open={open} onOpenChange={handlePointerOpenChange} modal={modal}>
       <PopoverTrigger asChild disabled={disabled}>
         <Button
           ref={triggerRef}
@@ -450,6 +515,27 @@ export function ProjectSelector({
             commandRef.current?.focus();
           }
         }}
+        onFocusOutside={(event) => {
+          if (!holdFocusUntilUsedRef.current) return;
+          event.preventDefault();
+          (showSearch ? searchInputRef : commandRef).current?.focus();
+        }}
+        onInteractOutside={(event) => {
+          if (!event.defaultPrevented) {
+            closedByOutsideInteractionRef.current = true;
+          }
+        }}
+        onCloseAutoFocus={(event) => {
+          if (
+            onCloseFocus === undefined ||
+            !openedWithoutPointerRef.current ||
+            closedByOutsideInteractionRef.current
+          ) {
+            return;
+          }
+          event.preventDefault();
+          onCloseFocus();
+        }}
         className="flex w-64 flex-col overflow-hidden p-0 max-md:min-h-0 max-md:flex-1"
       >
         <Command
@@ -458,7 +544,11 @@ export function ProjectSelector({
           shouldFilter={false}
           value={highlightedValue}
           onValueChange={setHighlightedValue}
+          onPointerDownCapture={() => {
+            holdFocusUntilUsedRef.current = false;
+          }}
           onKeyDownCapture={(event) => {
+            holdFocusUntilUsedRef.current = false;
             keyboardNavigationRef.current = true;
             if (handleToggleShortcut(event)) return;
             handleRecentDigit(event);
@@ -591,7 +681,7 @@ export function ProjectSelector({
                   ) : null}
                   {allowNoProject ? (
                     <CommandItem
-                      value="no-project"
+                      value={NO_PROJECT_VALUE}
                       aria-current={value === null ? "true" : undefined}
                       onSelect={() => selectProject(null)}
                       className={PROJECT_PICKER_ITEM_CLASS_NAME}
