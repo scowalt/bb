@@ -453,7 +453,7 @@ export function AppCommandProvider({ children }: { children: ReactNode }) {
         ) {
           continue;
         }
-        if (!dispatch(binding.command, event.target)) continue;
+        if (!dispatch(binding.command, event.target)) return false;
         event.preventDefault();
         event.stopPropagation();
         return true;
