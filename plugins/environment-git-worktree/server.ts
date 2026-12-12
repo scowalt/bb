@@ -23,11 +23,23 @@ import {
   ownedBranchSchema,
   worktreeBaseBranchSchema,
   type CreatedFolderWorktree,
+  type ProjectWorktreeSettingsStatus,
   type WarmPoolStatus,
   type WorktreeBaseBranch,
 } from "./contract.js";
+import {
+  createDisabledProjects,
+  disabledProjectsListSchema,
+  projectWorktreeToggleResultSchema,
+  type DisabledProjectsList,
+  type ProjectWorktreeToggleResult,
+} from "./disabled-projects.js";
 import { GIT_WORKTREE_ENVIRONMENT_PROVIDER_ID } from "./provider-id.js";
-import { createWarmPools, type WarmHandOff } from "./warm-pools.js";
+import {
+  createWarmPools,
+  type WarmHandOff,
+  type WarmPools,
+} from "./warm-pools.js";
 
 const CREATE_TIMEOUT_MS = 15 * 60 * 1000;
 const REMOVE_TIMEOUT_MS = 15 * 60 * 1000;
@@ -93,6 +105,49 @@ function formatWarmPoolStatus(status: WarmPoolStatus): string {
       ]),
     ])
     .join("\n");
+}
+
+function disabledProjectsList(
+  status: ProjectWorktreeSettingsStatus,
+): DisabledProjectsList {
+  return disabledProjectsListSchema.parse({
+    disabled: status.projects
+      .filter((project) => !project.worktreesEnabled)
+      .map(({ projectId, projectName }) => ({ projectId, projectName })),
+  });
+}
+
+function formatDisabledProjects(list: DisabledProjectsList): string {
+  if (list.disabled.length === 0) {
+    return "Worktrees are enabled for all projects.";
+  }
+  return list.disabled
+    .map((project) => `${project.projectName} (${project.projectId})`)
+    .join("\n");
+}
+
+function projectToggleResult(
+  status: ProjectWorktreeSettingsStatus,
+  projectId: string,
+  worktreesEnabled: boolean,
+): ProjectWorktreeToggleResult {
+  const project = status.projects.find(
+    (entry) => entry.projectId === projectId,
+  );
+  return projectWorktreeToggleResultSchema.parse({
+    projectId,
+    projectName: project?.projectName ?? projectId,
+    worktreesEnabled,
+    disabled: disabledProjectsList(status).disabled,
+  });
+}
+
+function formatProjectToggleResult(
+  result: ProjectWorktreeToggleResult,
+): string {
+  return result.worktreesEnabled
+    ? `Enabled git worktrees for ${result.projectName} (${result.projectId}).`
+    : `Disabled git worktrees for ${result.projectName} (${result.projectId}). New threads will use the project checkout.`;
 }
 
 const ADOPTED_RESOURCE = { adopted: true } as const;
@@ -191,13 +246,25 @@ async function worktreePlugin(
 ): Promise<void> {
   const host = ctx.environmentGitWorktreeHost;
   const reports = new Map<string, PluginEnvironmentProviderProgress>();
+  let warmPools: WarmPools | null = null;
+  const disabledProjects = await createDisabledProjects({
+    ctx,
+    onDisableProject: async (projectId) => {
+      await warmPools?.clearProject(projectId);
+    },
+    onChange() {
+      provided.refresh("projectWorktreeSettings");
+    },
+  });
   const pools = await createWarmPools({
     ctx,
+    isProjectDisabled: (projectId) => disabledProjects.isDisabled(projectId),
     onChange() {
       provided.refresh("warmPoolStatus");
       void provided.emit("warmPoolsChanged", {});
     },
   });
+  warmPools = pools;
   ctx.effect(() => pools.start());
 
   ctx.on("environment-git-worktree/host/progress", (progress) => {
@@ -495,7 +562,22 @@ async function worktreePlugin(
     policy: { pathKeys: "per-attempt" },
     locate: ({ inputs }) =>
       "kind" in inputs ? { path: inputs.path, reuse: true } : null,
+    availability({ project }) {
+      if (disabledProjects.isDisabled(project.id)) {
+        return {
+          status: "unavailable",
+          message: `Worktrees are disabled for ${project.name}.`,
+        };
+      }
+      return { status: "available" };
+    },
     async validate(context) {
+      if (disabledProjects.isDisabled(context.project.id)) {
+        return {
+          action: "refuse",
+          message: `Worktrees are disabled for ${context.project.name}.`,
+        };
+      }
       const { unknown } = await matchProjectFolders(context);
       return unknown[0] === undefined
         ? { action: "accept" }
@@ -505,6 +587,12 @@ async function worktreePlugin(
           };
     },
     async create(context) {
+      if (disabledProjects.isDisabled(context.project.id)) {
+        return {
+          status: "failed",
+          message: `Worktrees are disabled for ${context.project.name}.`,
+        };
+      }
       const inputs = worktreeInputsSchema.parse(context.inputs);
       if ("kind" in inputs) {
         return adoptExistingWorktree(context, inputs.path);
@@ -780,6 +868,9 @@ async function worktreePlugin(
       await pools.setFolders(projectId, hostId, folders);
       return pools.status();
     },
+    projectWorktreeSettings: () => disabledProjects.status(),
+    setProjectWorktreesEnabled: ({ projectId, enabled }) =>
+      disabledProjects.setEnabled(projectId, enabled),
   });
 
   async function onlyCheckoutHost(projectId: string): Promise<string> {
@@ -800,10 +891,81 @@ async function worktreePlugin(
   ctx.cli.register(
     defineCli({
       name: "worktree",
-      summary: "Keep warm worktrees ready for new threads",
+      summary: "Manage per-project worktrees and warm worktree pools",
       description:
-        "A project with warm worktrees keeps that many worktrees on each machine with a checkout, at its default base with setup finished, so a new worktree thread on the default base starts without waiting for git or the setup script. A machine can keep its own count instead of the project's.",
+        "Enable or disable git worktrees per project, or keep warm worktrees ready on each machine with a checkout so new worktree threads on the default base start without waiting.",
       commands: {
+        disable: cliCommand({
+          summary: "Disable git worktrees for a project",
+          positionals: [
+            {
+              name: "project-id",
+              description: "Project id, as `bb project list` prints it",
+              required: true,
+            },
+          ],
+          options: { json: JSON_OPTION },
+          async run(input) {
+            const projectId = input.positionals["project-id"];
+            let status: ProjectWorktreeSettingsStatus;
+            try {
+              status = await disabledProjects.setEnabled(projectId, false);
+            } catch (error) {
+              throw new CliError(errorMessage(error), {
+                code: "invalid_project",
+              });
+            }
+            const result = projectToggleResult(status, projectId, false);
+            return {
+              exitCode: 0,
+              stdout: input.options.json
+                ? JSON.stringify(result)
+                : formatProjectToggleResult(result),
+            };
+          },
+        }),
+        enable: cliCommand({
+          summary: "Enable git worktrees for a project",
+          positionals: [
+            {
+              name: "project-id",
+              description: "Project id, as `bb project list` prints it",
+              required: true,
+            },
+          ],
+          options: { json: JSON_OPTION },
+          async run(input) {
+            const projectId = input.positionals["project-id"];
+            let status: ProjectWorktreeSettingsStatus;
+            try {
+              status = await disabledProjects.setEnabled(projectId, true);
+            } catch (error) {
+              throw new CliError(errorMessage(error), {
+                code: "invalid_project",
+              });
+            }
+            const result = projectToggleResult(status, projectId, true);
+            return {
+              exitCode: 0,
+              stdout: input.options.json
+                ? JSON.stringify(result)
+                : formatProjectToggleResult(result),
+            };
+          },
+        }),
+        disabled: cliCommand({
+          summary: "List projects with git worktrees disabled",
+          options: { json: JSON_OPTION },
+          async run(input) {
+            const list = disabledProjectsList(await disabledProjects.status());
+            return {
+              exitCode: 0,
+              stdout: input.options.json
+                ? JSON.stringify(list)
+                : formatDisabledProjects(list),
+            };
+          },
+        }),
         "pool status": cliCommand({
           summary: "Show projects that keep warm worktrees",
           options: { json: JSON_OPTION },

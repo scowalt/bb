@@ -1,7 +1,12 @@
 import {
+  defaultEnvironmentProviderRecords,
   installFakeGitWorktreeProvider,
   installFakePersonalWorkspaceProvider,
+  worktreeProviderInputsSchema,
 } from "../helpers/environment-provider.js";
+import { providerOperations } from "../helpers/provider-decisions.js";
+import type { PluginEnvironmentProviderAvailability } from "@get-bb/plugin-sdk/environment-provider";
+import { validatePluginEnvironmentProviderDeclaration } from "@get-bb/plugin-sdk/internal/host-policy";
 import {
   PERSONAL_PROJECT_ID,
   type ProjectExecutionDefaults,
@@ -9,8 +14,12 @@ import {
   type GitSourceInspection,
 } from "@bb/domain";
 import { createEnvironment } from "@bb/db";
+import { DEFAULT_ENVIRONMENT_PROVIDER_ID } from "../../src/services/environments/environment-provider-ids.js";
 import { createGitCheckoutInspector } from "../../src/services/environments/provider-availability.js";
-import { describe, expect, it } from "vitest";
+import { setPluginEnvironmentProviderBridge } from "../../src/services/plugins/plugin-environment-provider-registry.js";
+import { invokePluginInline } from "../../src/services/plugins/plugin-hook-registry.js";
+import { clearAllThreadProvisionSchedules } from "../../src/services/threads/thread-startup-store.js";
+import { describe, expect, it, onTestFinished } from "vitest";
 import {
   resolveCreateThreadEnvironment,
   resolveCreateThreadExecutionDefaults,
@@ -66,6 +75,44 @@ function makeParentThread(
     projectId: "proj-1",
     ...overrides,
   };
+}
+
+function installWorktreeAndCheckoutProviders(
+  availability: () => PluginEnvironmentProviderAvailability,
+): void {
+  const worktree = validatePluginEnvironmentProviderDeclaration({
+    id: DEFAULT_ENVIRONMENT_PROVIDER_ID.gitWorktree,
+    displayName: "Worktree",
+    description: "Create an isolated Git worktree for your changes.",
+    icon: "FolderGit",
+    requires: {
+      projectCheckout: true,
+      gitCheckout: true,
+      gitRemote: false,
+      projectless: false,
+    },
+    inputs: worktreeProviderInputsSchema,
+    availability,
+    ...providerOperations(() => ({
+      action: "wait",
+      reason: "Creating worktree…",
+    })),
+  });
+  const records = [
+    ...defaultEnvironmentProviderRecords(),
+    { pluginId: "environment-git-worktree", provider: worktree },
+  ];
+  setPluginEnvironmentProviderBridge({
+    listEnvironmentProviders: () => records,
+    getEnvironmentProvider: (id) =>
+      records.find((record) => record.provider.id === id),
+    invokeProvider: (_pluginId, _label, run) => invokePluginInline(run),
+    decisionTimeoutMs: 10_000,
+  });
+  onTestFinished(() => {
+    clearAllThreadProvisionSchedules();
+    setPluginEnvironmentProviderBridge(undefined);
+  });
 }
 
 describe("resolveCreateThreadExecutionDefaults", () => {
@@ -672,9 +719,225 @@ describe("resolveCreateThreadEnvironment", () => {
       });
     });
   });
+
+  it.each(["project-default", "host"] as const)(
+    "reuses a git parent's project checkout for %s children when git-worktree is unavailable",
+    async (type) => {
+      await withTestHarness(async (harness) => {
+        installWorktreeAndCheckoutProviders(() => ({
+          status: "unavailable",
+          message: "Worktrees are disabled for this project.",
+        }));
+        const { host } = seedHostSession(harness.deps, {
+          id: "host-disabled-checkout-parent",
+        });
+        const { project } = seedProjectWithSource(harness.deps, {
+          hostId: host.id,
+          path: "/tmp/disabled-checkout-source",
+        });
+        const parentEnvironment = createEnvironment(harness.db, harness.hub, {
+          projectId: project.id,
+          hostId: host.id,
+          path: "/tmp/disabled-checkout-source",
+          isGitRepo: true,
+          providerOwnsPath: false,
+          status: "ready",
+        });
+
+        await expect(
+          resolveCreateThreadEnvironment(harness.deps, {
+            inspectGitCheckout: createGitCheckoutInspector(harness.deps),
+            parentThread: makeParentThread({
+              projectId: project.id,
+              environmentId: parentEnvironment.id,
+            }),
+            projectId: project.id,
+            requestedEnvironment:
+              type === "project-default"
+                ? { type }
+                : {
+                    type,
+                    hostId: host.id,
+                    workspace: { type: "unmanaged", path: null },
+                  },
+          }),
+        ).resolves.toEqual({
+          type: "reuse",
+          environmentId: parentEnvironment.id,
+        });
+      });
+    },
+  );
+
+  it.each(["project-default", "host"] as const)(
+    "falls back to project-checkout for %s children of a worktree parent when git-worktree is unavailable",
+    async (type) => {
+      await withTestHarness(async (harness) => {
+        installWorktreeAndCheckoutProviders(() => ({
+          status: "unavailable",
+          message: "Worktrees are disabled for this project.",
+        }));
+        const { host } = seedHostSession(harness.deps, {
+          id: "host-disabled-worktree-parent",
+        });
+        const { project } = seedProjectWithSource(harness.deps, {
+          hostId: host.id,
+          path: "/tmp/disabled-worktree-source",
+        });
+        const parentEnvironment = createEnvironment(harness.db, harness.hub, {
+          projectId: project.id,
+          hostId: host.id,
+          path: "/tmp/disabled-worktree-parent",
+          isGitRepo: true,
+          providerOwnsPath: true,
+          status: "ready",
+        });
+
+        await expect(
+          resolveCreateThreadEnvironment(harness.deps, {
+            inspectGitCheckout: createGitCheckoutInspector(harness.deps),
+            parentThread: makeParentThread({
+              projectId: project.id,
+              environmentId: parentEnvironment.id,
+            }),
+            projectId: project.id,
+            requestedEnvironment:
+              type === "project-default"
+                ? { type }
+                : {
+                    type,
+                    hostId: host.id,
+                    workspace: { type: "unmanaged", path: null },
+                  },
+          }),
+        ).resolves.toEqual({
+          type: "provider",
+          environmentProviderId: "project-checkout",
+          machine: { type: "existing", hostId: host.id },
+          inputs: { path: "/tmp/disabled-worktree-source" },
+        });
+      });
+    },
+  );
+
+  it("keeps project-checkout for a child of a scheduled parent when git-worktree is unavailable", async () => {
+    await withTestHarness(async (harness) => {
+      installWorktreeAndCheckoutProviders(() => ({
+        status: "unavailable",
+        message: "Worktrees are disabled for this project.",
+      }));
+      const { host } = seedHostSession(harness.deps, {
+        id: "host-disabled-scheduled-parent",
+      });
+      seedPrimaryHost(harness.deps, host.id);
+      const { project } = seedProjectWithSource(harness.deps, {
+        hostId: host.id,
+        path: "/tmp/disabled-scheduled-source",
+      });
+
+      await expect(
+        resolveCreateThreadEnvironment(harness.deps, {
+          inspectGitCheckout: createGitCheckoutInspector(harness.deps),
+          parentThread: makeParentThread({
+            projectId: project.id,
+            environmentId: null,
+          }),
+          projectId: project.id,
+          requestedEnvironment: { type: "project-default" },
+        }),
+      ).resolves.toEqual({
+        type: "provider",
+        environmentProviderId: "project-checkout",
+        machine: { type: "existing", hostId: host.id },
+        inputs: { path: "/tmp/disabled-scheduled-source" },
+      });
+    });
+  });
 });
 
 describe("resolveProjectDefaultThreadEnvironment", () => {
+  it("uses project-checkout for a Git project when git-worktree is unavailable", async () => {
+    await withTestHarness(async (harness) => {
+      installWorktreeAndCheckoutProviders(() => ({
+        status: "unavailable",
+        message: "Worktrees are disabled for this project.",
+      }));
+      const { host, session } = seedHostSession(harness.deps, {
+        id: "host-git-disabled-default",
+      });
+      seedPrimaryHost(harness.deps, host.id);
+      const { project } = seedProjectWithSource(harness.deps, {
+        hostId: host.id,
+        path: "/tmp/git-disabled-source",
+      });
+      registerHostRpcResponder(harness, {
+        hostId: host.id,
+        sessionId: session.id,
+        handle: () => ({
+          ok: true,
+          result: {
+            checkout: {
+              kind: "branch" as const,
+              branchName: "main",
+              headSha: "abc123",
+            },
+          },
+        }),
+      });
+
+      await expect(
+        resolveProjectDefaultThreadEnvironment(harness.deps, {
+          inspectGitCheckout: createGitCheckoutInspector(harness.deps),
+          projectId: project.id,
+        }),
+      ).resolves.toEqual({
+        type: "provider",
+        environmentProviderId: "project-checkout",
+        machine: { type: "existing", hostId: host.id },
+        inputs: { path: "/tmp/git-disabled-source" },
+      });
+    });
+  });
+
+  it("uses a worktree for a Git project when git-worktree availability reports available", async () => {
+    await withTestHarness(async (harness) => {
+      installWorktreeAndCheckoutProviders(() => ({ status: "available" }));
+      const { host, session } = seedHostSession(harness.deps, {
+        id: "host-git-available-default",
+      });
+      seedPrimaryHost(harness.deps, host.id);
+      const { project } = seedProjectWithSource(harness.deps, {
+        hostId: host.id,
+        path: "/tmp/git-available-source",
+      });
+      registerHostRpcResponder(harness, {
+        hostId: host.id,
+        sessionId: session.id,
+        handle: () => ({
+          ok: true,
+          result: {
+            checkout: {
+              kind: "branch" as const,
+              branchName: "main",
+              headSha: "abc123",
+            },
+          },
+        }),
+      });
+
+      await expect(
+        resolveProjectDefaultThreadEnvironment(harness.deps, {
+          inspectGitCheckout: createGitCheckoutInspector(harness.deps),
+          projectId: project.id,
+        }),
+      ).resolves.toEqual({
+        type: "provider",
+        environmentProviderId: "git-worktree",
+        machine: { type: "existing", hostId: host.id },
+        inputs: { branch: { kind: "default" } },
+      });
+    });
+  });
   it("uses a worktree for a Git project", async () => {
     await withTestHarness(async (harness) => {
       installFakeGitWorktreeProvider();
