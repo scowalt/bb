@@ -704,6 +704,7 @@ like the matching thread menu item.
 | Files and terminal | Open in preferred app                        | `Mod+O`                     | All clients              |
 | Composer           | Focus composer                               | `Mod+Shift+C`               | All clients              |
 | Composer           | Toggle model picker                          | `Mod+Shift+M`               | All clients              |
+| Composer           | Toggle project picker                        | `Mod+Shift+P`               | All clients              |
 | Composer           | Cycle model forward / backward               | `Alt+M` / `Alt+Shift+M`     | All clients              |
 | Composer           | Cycle provider forward / backward            | `Alt+P` / `Alt+Shift+P`     | All clients              |
 | Composer           | Cycle reasoning effort forward / backward    | `Alt+T` / `Alt+Shift+T`     | All clients              |
@@ -723,6 +724,10 @@ Previous / next need focus in the card, outside its answer field.
 page command, it works only on its own page and never while focus is in a
 field, an editor or a menu, so it can be rebound to another bare key. Page
 commands on different pages never conflict with each other.
+
+`Mod+Shift+P` opens the new-thread composer's project menu from that composer,
+and closes it while open. Anywhere else it still opens the command palette. In the menu, `1`–`6` pick one of the six most recently used
+projects while the search box is empty.
 
 Cycle shortcuts act only from the active composer or an open picker; other
 editable controls keep their Option-composed input. Reasoning cycles through
