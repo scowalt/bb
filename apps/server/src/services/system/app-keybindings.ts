@@ -148,6 +148,11 @@ const pickerOpenOnly = {
   none: [],
 } as const;
 
+const projectPickerOpenOnly = {
+  all: ["mainSurface", "projectPickerOpen"],
+  none: [],
+} as const;
+
 const outsideBrowserTabWithoutModal = {
   all: ["mainSurface"],
   none: ["modalOpen", "webSurface"],
@@ -377,6 +382,18 @@ export const DEFAULT_APP_KEYBINDINGS: AppDefaultKeybindings = [
     "t",
     { alt: true, shift: true },
     pickerOpenOnly,
+  ),
+  binding(
+    "projectPicker.toggle",
+    "p",
+    { mod: true, shift: true },
+    composerWithoutModal,
+  ),
+  binding(
+    "projectPicker.toggle",
+    "p",
+    { mod: true, shift: true },
+    projectPickerOpenOnly,
   ),
   binding(
     "browser.focusLocation",

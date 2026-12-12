@@ -600,6 +600,24 @@ describe("AppCommandProvider", () => {
     expect(testState.calls).toEqual(["question"]);
   });
 
+  it("falls back to an earlier binding on the same chord when the later binding's handlers decline", () => {
+    function DecliningQuestionContext() {
+      useAppCommandContext("questionOpen", true);
+      return (
+        <Handler command="question.select.1" name="question" result={false} />
+      );
+    }
+    renderProvider(
+      <>
+        <Handler name="global" result={true} />
+        <DecliningQuestionContext />
+      </>,
+    );
+
+    expect(dispatchShortcut().defaultPrevented).toBe(true);
+    expect(testState.calls).toEqual(["question", "global"]);
+  });
+
   it("unregisters handlers on unmount and preserves native behavior when unhandled", () => {
     const rendered = renderProvider(<Handler name="removed" result={true} />);
     rendered.rerender(
