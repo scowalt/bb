@@ -156,7 +156,7 @@ export interface HistoryConfig {
   resetKey?: string | number;
 }
 export interface PromptBoxHandle {
-  focusEnd(): void;
+  focusEnd(options?: { allowCoarsePointer?: boolean }): void;
   readonly voice: ExperimentalComposerEditorVoice | null;
 }
 export type PromptBoxAction = ExperimentalComposerPromptAction;
@@ -418,7 +418,7 @@ function createPromptBoxHandle(
   getEditor: () => ExperimentalComposerEditor,
 ): PromptBoxHandle {
   return {
-    focusEnd: () => getEditor().focusEnd(),
+    focusEnd: (options) => getEditor().focusEnd(options),
     get voice() {
       return getEditor().voice ?? null;
     },
