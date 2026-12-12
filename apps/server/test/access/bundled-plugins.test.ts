@@ -62,6 +62,8 @@ const ownerOnly = {
     "environment-git-worktree.setWarmPoolHostSize",
     "environment-git-worktree.setWarmPoolFolders",
     "environment-git-worktree.warmPoolsChanged",
+    "environment-git-worktree.projectWorktreeSettings",
+    "environment-git-worktree.setProjectWorktreesEnabled",
 
     "tasks.changed",
   ],
