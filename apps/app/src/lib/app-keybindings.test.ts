@@ -35,6 +35,7 @@ const CONTEXT: AppCommandContext = {
   terminalFocus: false,
   browserFocus: false,
   modelPickerOpen: false,
+  projectPickerOpen: false,
   questionOpen: false,
   questionFocus: false,
   promptAvailable: false,

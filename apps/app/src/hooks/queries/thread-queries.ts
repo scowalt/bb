@@ -384,6 +384,22 @@ export function useMachineThreadPreview({
   });
 }
 
+const RECENT_ARCHIVED_THREAD_FILTERS = {
+  archived: true,
+  hasParent: false,
+  limit: 20,
+} as const;
+
+export function useRecentArchivedThreads() {
+  useThreadListRealtimeSubscription();
+  return useQuery<ThreadListResponse>({
+    queryKey: threadListQueryKey(RECENT_ARCHIVED_THREAD_FILTERS),
+    queryFn: ({ signal }) =>
+      sdk.threads.list({ ...RECENT_ARCHIVED_THREAD_FILTERS, signal }),
+    staleTime: THREAD_LIST_STALE_TIME_MS,
+  });
+}
+
 interface UseChildThreadsArgs {
   enabled: boolean;
   parentThreadId: string | undefined;

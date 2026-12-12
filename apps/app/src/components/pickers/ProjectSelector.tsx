@@ -1,4 +1,13 @@
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+  type Ref,
+} from "react";
 import { useComposedRefs } from "@radix-ui/react-compose-refs";
 import { Button } from "@bb/shared-ui/button";
 import {
@@ -8,8 +17,10 @@ import {
   CommandItem,
   CommandList,
   CommandSeparator,
+  CommandShortcut,
 } from "@bb/shared-ui/command";
 import { Icon } from "@bb/shared-ui/icon";
+import { formatCompactRelativeTime } from "@bb/shared-ui/info-list-row";
 import { cn } from "@bb/shared-ui/lib/utils";
 import {
   OPTION_BASE_CLASS_NAME,
@@ -21,15 +32,55 @@ import { Popover, PopoverContent, PopoverTrigger } from "@bb/shared-ui/popover";
 import { useScrollOverflowState } from "@bb/shared-ui/use-scroll-overflow-state";
 import { searchPickerOptions } from "@bb/fuzzy-match";
 import { useResetPickerScroll } from "@bb/shared-ui/hooks/use-reset-picker-scroll";
+import {
+  useAppCommandContext,
+  useAppCommandHandler,
+  useAppCommandShortcut,
+} from "@/components/commands/AppCommandProvider";
+import { AppCommandShortcutHint } from "@/components/commands/AppCommandShortcutHint";
+import {
+  APP_COMPOSER_SELECTOR,
+  composerHoldsCaret,
+  isActiveComposerShell,
+} from "@/lib/active-composer";
+import { isEditableKeyboardTarget } from "@/lib/app-keybindings";
+import { useOptionalPaneContext } from "@/views/thread-detail/PaneContext";
+import {
+  resolveModelPickerToggle,
+  type ModelPickerScope,
+} from "./modelPickerToggle";
 
 const PROJECT_SEARCH_MIN_OPTIONS = 5;
 const NO_HIGHLIGHT_VALUE = "__project-picker-idle__";
 const PROJECT_PICKER_ITEM_CLASS_NAME =
   "py-[0.3125rem] text-xs max-md:pointer-coarse:py-2";
+const RECENT_PROJECT_LIMIT = 6;
+const RECENT_PROJECT_GROUP_CLASS_NAME = "p-1 [&_[cmdk-group-heading]]:py-1";
 
 export interface ProjectSelectorOption {
   id: string;
   name: string;
+  folders?: readonly string[];
+  lastStartedAt?: number;
+}
+
+function shortFolderPath(folder: string): string {
+  return folder
+    .split(/[\\/]+/u)
+    .filter(Boolean)
+    .slice(-2)
+    .join("/");
+}
+
+function recentProjectsOf(
+  projects: readonly ProjectSelectorOption[],
+): readonly ProjectSelectorOption[] {
+  return projects
+    .filter((project) => project.lastStartedAt !== undefined)
+    .sort(
+      (left, right) => (right.lastStartedAt ?? 0) - (left.lastStartedAt ?? 0),
+    )
+    .slice(0, RECENT_PROJECT_LIMIT);
 }
 
 export interface ProjectSelectorCreateProjectConfig {
@@ -54,6 +105,93 @@ interface ProjectSelectorProps {
   className?: string;
   defaultOpen?: boolean;
   modal?: boolean;
+  registerToggleCommand?: boolean;
+}
+
+interface ScrollableProjectListProps {
+  listRef: Ref<HTMLDivElement>;
+  belowOverflow: boolean;
+  children: ReactNode;
+}
+
+function ScrollableProjectList({
+  listRef,
+  belowOverflow,
+  children,
+}: ScrollableProjectListProps) {
+  return (
+    <div
+      ref={listRef}
+      className={cn(
+        "min-h-0 max-h-[calc(4.5*(1lh+0.625rem)+0.25rem)] overflow-y-auto overscroll-contain text-xs max-md:pointer-coarse:max-h-[calc(4.5*(1lh+1rem)+0.25rem)] md:max-h-[calc(7.5*1.625rem)]",
+        belowOverflow &&
+          "[mask-image:linear-gradient(to_bottom,black_calc(100%_-_0.25rem),transparent)] md:[mask-image:linear-gradient(to_bottom,black_calc(100%_-_0.5rem),transparent)]",
+      )}
+    >
+      {children}
+    </div>
+  );
+}
+
+interface ProjectItemProps {
+  project: ProjectSelectorOption;
+  selected: boolean;
+  onSelect: (projectId: string) => void;
+  recentRank?: number;
+  now?: number;
+  showFolder?: boolean;
+}
+
+function ProjectItem({
+  project,
+  selected,
+  onSelect,
+  recentRank,
+  now,
+  showFolder = false,
+}: ProjectItemProps) {
+  const folder = showFolder ? project.folders?.[0] : undefined;
+  return (
+    <CommandItem
+      value={project.id}
+      keywords={[project.name]}
+      aria-current={selected ? "true" : undefined}
+      onSelect={() => onSelect(project.id)}
+      className={PROJECT_PICKER_ITEM_CLASS_NAME}
+    >
+      <Icon
+        name="Folder"
+        className="size-4 text-muted-foreground"
+        aria-hidden
+      />
+      <span className="min-w-0 flex-1 truncate">{project.name}</span>
+      {folder === undefined ? null : (
+        <span className="max-w-28 shrink-0 truncate font-mono text-2xs text-muted-foreground">
+          {shortFolderPath(folder)}
+        </span>
+      )}
+      {recentRank !== undefined &&
+      project.lastStartedAt !== undefined &&
+      now !== undefined ? (
+        <>
+          <span className="shrink-0 text-2xs tabular-nums text-muted-foreground">
+            {formatCompactRelativeTime({
+              timestamp: project.lastStartedAt,
+              now,
+            })}
+          </span>
+          <CommandShortcut className="w-3 text-center tracking-normal">
+            {recentRank}
+          </CommandShortcut>
+        </>
+      ) : null}
+      <Icon
+        name="Check"
+        className={cn("ml-auto size-4", selected ? "opacity-100" : "opacity-0")}
+        aria-hidden
+      />
+    </CommandItem>
+  );
 }
 
 export function ProjectSelector({
@@ -72,6 +210,7 @@ export function ProjectSelector({
   className,
   defaultOpen,
   modal = false,
+  registerToggleCommand = false,
 }: ProjectSelectorProps) {
   const [open, setOpen] = useState(defaultOpen ?? false);
   const [searchQuery, setSearchQuery] = useState("");
@@ -104,10 +243,27 @@ export function ProjectSelector({
             options: projects,
             query: searchQuery,
             getLabel: (project) => project.name,
+            getAliases: (project) =>
+              project.folders?.map(shortFolderPath) ?? [],
           })
         : projects,
     [projects, searchQuery, showSearch],
   );
+  const searching = searchQuery !== "";
+  const hasFolders = projects.some((project) => project.folders?.length);
+  const recentProjects = useMemo(
+    () => (showSearch ? recentProjectsOf(projects) : []),
+    [projects, showSearch],
+  );
+  const showRecent = !searching && recentProjects.length > 0;
+  const otherProjects = useMemo(
+    () =>
+      showRecent
+        ? projects.filter((project) => !recentProjects.includes(project))
+        : projects,
+    [projects, recentProjects, showRecent],
+  );
+  const [now, setNow] = useState(() => Date.now());
   const selected = value !== null ? projects.find((p) => p.id === value) : null;
   const allProjectsSelected =
     allProjectsValue !== undefined && value === allProjectsValue;
@@ -147,6 +303,7 @@ export function ProjectSelector({
       allowNoProject ||
       allProjectsValue !== undefined);
   const handleOpenChange = (nextOpen: boolean) => {
+    if (nextOpen) setNow(Date.now());
     setOpen(nextOpen);
     setHighlightedValue(NO_HIGHLIGHT_VALUE);
     if (!nextOpen) {
@@ -157,15 +314,79 @@ export function ProjectSelector({
     onChange(projectId);
     handleOpenChange(false);
   };
+  const handleRecentDigit = (event: KeyboardEvent): void => {
+    if (!showRecent || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.nativeEvent.isComposing || !/^[1-6]$/u.test(event.key)) return;
+    const project = recentProjects[Number(event.key) - 1];
+    if (project === undefined) return;
+    event.preventDefault();
+    event.stopPropagation();
+    selectProject(project.id);
+  };
+
+  const registeredToggleShortcut = useAppCommandShortcut(
+    "projectPicker.toggle",
+  );
+  const toggleShortcut = registerToggleCommand
+    ? registeredToggleShortcut
+    : null;
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const paneContext = useOptionalPaneContext();
+  const isFocusedPane = paneContext?.isFocused ?? true;
+  const isSplitPane = paneContext?.isSplitPane ?? false;
+  const resolveCommandScope = useCallback(
+    (target: EventTarget | null): ModelPickerScope => {
+      const composer =
+        triggerRef.current?.closest(APP_COMPOSER_SELECTOR) ?? null;
+      return {
+        disabled,
+        isFocusedPane,
+        isSplitPane,
+        isActiveComposer: isActiveComposerShell(composer, target),
+        caretInThisComposer: composerHoldsCaret(composer, target),
+        editableOutsideComposer:
+          isEditableKeyboardTarget(target) &&
+          !(
+            target instanceof Element &&
+            target.closest(APP_COMPOSER_SELECTOR) !== null
+          ),
+      };
+    },
+    [disabled, isFocusedPane, isSplitPane],
+  );
+  useAppCommandContext(
+    "projectPickerOpen",
+    registerToggleCommand && open && !disabled,
+  );
+  useAppCommandHandler(
+    "projectPicker.toggle",
+    ({ target }) => {
+      const action = resolveModelPickerToggle({
+        open,
+        ...resolveCommandScope(target),
+      });
+      if (action === "ignore") return false;
+      handleOpenChange(action === "open");
+      return true;
+    },
+    50,
+    registerToggleCommand,
+  );
 
   return (
     <Popover open={open} onOpenChange={handleOpenChange} modal={modal}>
       <PopoverTrigger asChild disabled={disabled}>
         <Button
+          ref={triggerRef}
           type="button"
           variant={variant}
           size="sm"
-          aria-label={`Project: ${triggerLabel}`}
+          aria-label={
+            toggleShortcut
+              ? `Project: ${triggerLabel} (${toggleShortcut.label})`
+              : `Project: ${triggerLabel}`
+          }
+          aria-keyshortcuts={toggleShortcut?.ariaKeyshortcuts}
           aria-busy={isLoading || undefined}
           disabled={disabled}
           data-promptbox-project-control=""
@@ -197,6 +418,10 @@ export function ProjectSelector({
               aria-hidden
             />
           )}
+          <AppCommandShortcutHint
+            shortcut={disabled ? null : toggleShortcut}
+            className="ml-1"
+          />
         </Button>
       </PopoverTrigger>
       <PopoverContent
@@ -211,7 +436,7 @@ export function ProjectSelector({
             commandRef.current?.focus();
           }
         }}
-        className="flex w-52 flex-col overflow-hidden p-0 max-md:min-h-0 max-md:flex-1"
+        className="flex w-64 flex-col overflow-hidden p-0 max-md:min-h-0 max-md:flex-1"
       >
         <Command
           ref={commandRef}
@@ -219,8 +444,9 @@ export function ProjectSelector({
           shouldFilter={false}
           value={highlightedValue}
           onValueChange={setHighlightedValue}
-          onKeyDownCapture={() => {
+          onKeyDownCapture={(event) => {
             keyboardNavigationRef.current = true;
+            handleRecentDigit(event);
           }}
           onPointerMoveCapture={() => {
             keyboardNavigationRef.current = false;
@@ -231,7 +457,9 @@ export function ProjectSelector({
             <CommandInput
               ref={searchInputRef}
               aria-label="Search projects"
-              placeholder="Search projects"
+              placeholder={
+                hasFolders ? "Search name or folder" : "Search projects"
+              }
               value={searchQuery}
               onValueChange={setSearchQuery}
               className="h-8 text-xs"
@@ -239,52 +467,68 @@ export function ProjectSelector({
           ) : null}
           <CommandList className="flex min-h-0 flex-1 flex-col overflow-hidden [&>[cmdk-list-sizer]]:flex [&>[cmdk-list-sizer]]:min-h-0 [&>[cmdk-list-sizer]]:flex-col">
             {projects.length > 0 ? (
-              <CommandGroup
-                heading="Project"
-                className="flex min-h-0 flex-col pb-0 [&>[cmdk-group-heading]]:shrink-0 [&>[cmdk-group-items]]:flex [&>[cmdk-group-items]]:min-h-0 [&>[cmdk-group-items]]:flex-col"
-              >
-                <div
-                  ref={composedListRef}
-                  className={cn(
-                    "min-h-0 max-h-[calc(4.5*(1lh+0.625rem)+0.25rem)] overflow-y-auto overscroll-contain text-xs max-md:pointer-coarse:max-h-[calc(4.5*(1lh+1rem)+0.25rem)] md:max-h-[calc(7.5*1.625rem)]",
-                    belowOverflow &&
-                      "[mask-image:linear-gradient(to_bottom,black_calc(100%_-_0.25rem),transparent)] md:[mask-image:linear-gradient(to_bottom,black_calc(100%_-_0.5rem),transparent)]",
-                  )}
+              showRecent ? (
+                <ScrollableProjectList
+                  listRef={composedListRef}
+                  belowOverflow={belowOverflow}
                 >
-                  {filteredProjects.map((project) => (
-                    <CommandItem
-                      key={project.id}
-                      value={project.id}
-                      keywords={[project.name]}
-                      aria-current={project.id === value ? "true" : undefined}
-                      onSelect={() => selectProject(project.id)}
-                      className={PROJECT_PICKER_ITEM_CLASS_NAME}
+                  <CommandGroup
+                    heading="Recent"
+                    className={RECENT_PROJECT_GROUP_CLASS_NAME}
+                  >
+                    {recentProjects.map((project, index) => (
+                      <ProjectItem
+                        key={project.id}
+                        project={project}
+                        selected={project.id === value}
+                        onSelect={selectProject}
+                        recentRank={index + 1}
+                        now={now}
+                      />
+                    ))}
+                  </CommandGroup>
+                  {otherProjects.length > 0 ? (
+                    <CommandGroup
+                      heading="All projects"
+                      className={RECENT_PROJECT_GROUP_CLASS_NAME}
                     >
-                      <Icon
-                        name="Folder"
-                        className="size-4 text-muted-foreground"
-                        aria-hidden
-                      />
-                      <span className="min-w-0 flex-1 truncate">
-                        {project.name}
-                      </span>
-                      <Icon
-                        name="Check"
-                        className={cn(
-                          "ml-auto size-4",
-                          project.id === value ? "opacity-100" : "opacity-0",
-                        )}
-                        aria-hidden
-                      />
-                    </CommandItem>
-                  ))}
-                  {showSearch && filteredProjects.length === 0 ? (
-                    <div className="px-2 py-1.5 text-xs text-muted-foreground max-md:pointer-coarse:py-2">
-                      No projects found
-                    </div>
+                      {otherProjects.map((project) => (
+                        <ProjectItem
+                          key={project.id}
+                          project={project}
+                          selected={project.id === value}
+                          onSelect={selectProject}
+                        />
+                      ))}
+                    </CommandGroup>
                   ) : null}
-                </div>
-              </CommandGroup>
+                </ScrollableProjectList>
+              ) : (
+                <CommandGroup
+                  heading="Project"
+                  className="flex min-h-0 flex-col pb-0 [&>[cmdk-group-heading]]:shrink-0 [&>[cmdk-group-items]]:flex [&>[cmdk-group-items]]:min-h-0 [&>[cmdk-group-items]]:flex-col"
+                >
+                  <ScrollableProjectList
+                    listRef={composedListRef}
+                    belowOverflow={belowOverflow}
+                  >
+                    {filteredProjects.map((project) => (
+                      <ProjectItem
+                        key={project.id}
+                        project={project}
+                        selected={project.id === value}
+                        onSelect={selectProject}
+                        showFolder={searching}
+                      />
+                    ))}
+                    {showSearch && filteredProjects.length === 0 ? (
+                      <div className="px-2 py-1.5 text-xs text-muted-foreground max-md:pointer-coarse:py-2">
+                        No projects found
+                      </div>
+                    ) : null}
+                  </ScrollableProjectList>
+                </CommandGroup>
+              )
             ) : null}
             {createProjectAction ||
             allowNoProject ||
