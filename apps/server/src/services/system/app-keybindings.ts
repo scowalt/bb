@@ -116,7 +116,7 @@ function numberedChatBindings(
       { mod: true },
       {
         ...options,
-        desktopOnly: true,
+        none: [...(options.none ?? []), "webSurface"],
       },
     ),
   ]);
@@ -146,6 +146,11 @@ const terminalWithoutModal = {
 const pickerOpenOnly = {
   all: ["mainSurface", "modelPickerOpen"],
   none: [],
+} as const;
+
+const outsideBrowserTabWithoutModal = {
+  all: ["mainSurface"],
+  none: ["modalOpen", "webSurface"],
 } as const;
 
 const webMainWithoutModal = {
@@ -181,15 +186,7 @@ export const DEFAULT_APP_KEYBINDINGS: AppDefaultKeybindings = [
   binding("history.forward", "]", { mod: true }, mainWithoutModalOrBrowser),
   binding("palette.open", "p", { mod: true, shift: true }, mainWithoutModal),
   binding("thread.new", "o", { mod: true, shift: true }, mainWithoutModal),
-  binding(
-    "thread.new",
-    "n",
-    { mod: true },
-    {
-      ...mainWithoutModal,
-      desktopOnly: true,
-    },
-  ),
+  binding("thread.new", "n", { mod: true }, outsideBrowserTabWithoutModal),
   binding("thread.search", "k", { mod: true }, mainWithoutModal),
   unassignedBinding("thread.rename", mainWithoutModal),
   unassignedBinding("thread.archive", mainWithoutModal),
@@ -212,10 +209,7 @@ export const DEFAULT_APP_KEYBINDINGS: AppDefaultKeybindings = [
     "thread.previous",
     "[",
     { mod: true, shift: true },
-    {
-      ...mainWithoutModal,
-      desktopOnly: true,
-    },
+    outsideBrowserTabWithoutModal,
   ),
   binding(
     "thread.next",
@@ -227,10 +221,7 @@ export const DEFAULT_APP_KEYBINDINGS: AppDefaultKeybindings = [
     "thread.next",
     "]",
     { mod: true, shift: true },
-    {
-      ...mainWithoutModal,
-      desktopOnly: true,
-    },
+    outsideBrowserTabWithoutModal,
   ),
   ...numberedChatBindings(THREAD_JUMP_APP_COMMAND_IDS, mainWithoutModal),
   ...(
@@ -287,10 +278,7 @@ export const DEFAULT_APP_KEYBINDINGS: AppDefaultKeybindings = [
     "panel.reopenClosedTab",
     "t",
     { mod: true, shift: true },
-    {
-      ...mainWithoutModal,
-      desktopOnly: true,
-    },
+    outsideBrowserTabWithoutModal,
   ),
   binding("panel.close", "w", { mod: true }, mainWithoutModal),
   binding("panel.toggle", "j", { mod: true }, mainWithoutModal),
