@@ -44,6 +44,7 @@ import {
   type WarmPoolStatus,
 } from "./contract.js";
 import { GIT_WORKTREE_ENVIRONMENT_PROVIDER_ID } from "./provider-id.js";
+import { ProjectWorktreesSettings } from "./project-worktrees-settings.js";
 import { WarmPoolSettings } from "./warm-pool-settings.js";
 import type { WorktreeInputs } from "./server.js";
 
@@ -702,6 +703,13 @@ function WorktreeInputsControl({
 export default definePlugin({
   inject: [Navigate, Shell, Worktrees],
   apply(ctx) {
+    ctx.shell.settingsSection.add({
+      id: "project-worktrees",
+      title: "Worktrees",
+      description:
+        "Allow new git worktrees per project. Projects turned off use their project checkout instead.",
+      component: ProjectWorktreesSettings,
+    });
     ctx.shell.settingsSection.add({
       id: "warm-worktrees",
       title: "Warm worktrees",

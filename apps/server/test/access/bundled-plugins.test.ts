@@ -45,6 +45,8 @@ const ownerOnly = {
     "environment-git-worktree.setWarmPoolHostSize",
     "environment-git-worktree.setWarmPoolFolders",
     "environment-git-worktree.warmPoolsChanged",
+    "environment-git-worktree.projectWorktreeSettings",
+    "environment-git-worktree.setProjectWorktreesEnabled",
     // Other plugins on the server hear it; the app has its own service.
     "tasks.changed",
   ],
