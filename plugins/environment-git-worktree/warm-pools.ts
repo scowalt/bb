@@ -102,6 +102,7 @@ export interface WarmPools {
     hostId: string,
     folders: readonly string[],
   ): Promise<void>;
+  clearProject(projectId: string): Promise<void>;
   handOff(args: {
     environmentId: string;
     projectId: string;
@@ -168,8 +169,9 @@ function createSerialQueue() {
 export async function createWarmPools(args: {
   ctx: WarmPoolsContext;
   onChange: () => void;
+  isProjectDisabled?: (projectId: string) => boolean;
 }): Promise<WarmPools> {
-  const { ctx, onChange } = args;
+  const { ctx, onChange, isProjectDisabled = () => false } = args;
   const host = ctx.environmentGitWorktreeHost;
   const holder = `plugin:${ctx.pluginId}` as const;
   const stored = configurationSchema.safeParse(
@@ -196,6 +198,7 @@ export async function createWarmPools(args: {
   );
 
   function foldersOn(projectId: string, hostId: string): string[] {
+    if (isProjectDisabled(projectId)) return [];
     return hostFolders.get(projectId)?.get(hostId) ?? [];
   }
   const checkouts = new Map<string, CheckoutState>();
@@ -210,6 +213,7 @@ export async function createWarmPools(args: {
   let hadMembers = false;
 
   function sizeOn(projectId: string, hostId: string): number {
+    if (isProjectDisabled(projectId)) return 0;
     return hostSizes.get(projectId)?.get(hostId) ?? sizes.get(projectId) ?? 0;
   }
 
@@ -319,6 +323,7 @@ export async function createWarmPools(args: {
     const desired: Checkout[] = [];
     const unreachable = new Set<string>();
     for (const projectId of configuredProjects()) {
+      if (isProjectDisabled(projectId)) continue;
       let project;
       try {
         project = await ctx.projects.get(projectId, { signal: ctx.signal });
@@ -707,6 +712,7 @@ export async function createWarmPools(args: {
     const hostNames = new Map(hosts.map((entry) => [entry.id, entry.name]));
     return {
       pools: projects.map((project) => {
+        const disabled = isProjectDisabled(project.id);
         const own = members.filter(
           (member) =>
             member.projectId === project.id &&
@@ -715,7 +721,7 @@ export async function createWarmPools(args: {
         return {
           projectId: project.id,
           projectName: project.name,
-          size: sizes.get(project.id) ?? 0,
+          size: disabled ? 0 : (sizes.get(project.id) ?? 0),
           ...(counters.get(project.id) ?? { handedOff: 0, missed: 0 }),
           checkouts: project.sources
             .filter((source) => source.type === "local_path")
@@ -731,8 +737,10 @@ export async function createWarmPools(args: {
                 hostName: hostNames.get(source.hostId) ?? source.hostId,
                 path: source.path,
                 size: sizeOn(project.id, source.hostId),
-                hostSize: hostSizes.get(project.id)?.get(source.hostId) ?? null,
-                folders: foldersOn(project.id, source.hostId),
+                hostSize: disabled
+                  ? null
+                  : (hostSizes.get(project.id)?.get(source.hostId) ?? null),
+                folders: disabled ? [] : foldersOn(project.id, source.hostId),
                 ready: onHost.filter((member) => member.status === "ready")
                   .length,
                 preparing: onHost.filter(isPreparing).length,
@@ -959,6 +967,11 @@ export async function createWarmPools(args: {
     status,
     async setSize(projectId, size) {
       const parsed = poolSizeSchema.parse(size);
+      if (parsed > 0 && isProjectDisabled(projectId)) {
+        throw new Error(
+          "Worktrees are disabled for this project; enable worktrees before setting a warm pool.",
+        );
+      }
       await ctx.projects.get(projectId);
       if (parsed === 0) sizes.delete(projectId);
       else sizes.set(projectId, parsed);
@@ -966,6 +979,11 @@ export async function createWarmPools(args: {
     },
     async setHostSize(projectId, hostId, size) {
       const parsed = poolSizeSchema.nullable().parse(size);
+      if (parsed !== null && parsed > 0 && isProjectDisabled(projectId)) {
+        throw new Error(
+          "Worktrees are disabled for this project; enable worktrees before setting a warm pool.",
+        );
+      }
       const project = await ctx.projects.get(projectId);
       if (
         !project.sources.some(
@@ -984,6 +1002,11 @@ export async function createWarmPools(args: {
     },
     async setFolders(projectId, hostId, folders) {
       const requested = poolFoldersSchema.parse([...folders]);
+      if (requested.length > 0 && isProjectDisabled(projectId)) {
+        throw new Error(
+          "Worktrees are disabled for this project; enable worktrees before setting warm pool folders.",
+        );
+      }
       const project = await ctx.projects.get(projectId);
       const source = project.sources.find(
         (candidate) =>
@@ -1013,6 +1036,14 @@ export async function createWarmPools(args: {
       if (hosts.size === 0) hostFolders.delete(projectId);
       else hostFolders.set(projectId, hosts);
       await saveAndReconcile();
+    },
+    async clearProject(projectId) {
+      sizes.delete(projectId);
+      hostSizes.delete(projectId);
+      hostFolders.delete(projectId);
+      await saveConfiguration();
+      void reconcile();
+      onChange();
     },
     async handOff(request) {
       if (sizeOn(request.projectId, request.hostId) === 0) return null;

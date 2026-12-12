@@ -85,6 +85,23 @@ const warmPoolStatusSchema = z
   .strict();
 export type WarmPoolStatus = z.infer<typeof warmPoolStatusSchema>;
 
+export const projectWorktreeSettingsStatusSchema = z
+  .object({
+    projects: z.array(
+      z
+        .object({
+          projectId: z.string().min(1),
+          projectName: z.string(),
+          worktreesEnabled: z.boolean(),
+        })
+        .strict(),
+    ),
+  })
+  .strict();
+export type ProjectWorktreeSettingsStatus = z.infer<
+  typeof projectWorktreeSettingsStatusSchema
+>;
+
 export const Worktrees = defineService("environment-git-worktree", {
   defaultBaseBranch: method({
     input: z
@@ -152,6 +169,21 @@ export const Worktrees = defineService("environment-git-worktree", {
       .strict(),
     output: warmPoolStatusSchema,
     alias: "setWarmPoolFolders",
+  }),
+  projectWorktreeSettings: state({
+    input: z.object({}).strict(),
+    output: projectWorktreeSettingsStatusSchema,
+    alias: "projectWorktreeSettings",
+  }),
+  setProjectWorktreesEnabled: method({
+    input: z
+      .object({
+        projectId: z.string().min(1),
+        enabled: z.boolean(),
+      })
+      .strict(),
+    output: projectWorktreeSettingsStatusSchema,
+    alias: "setProjectWorktreesEnabled",
   }),
   warmPoolsChanged: event(z.object({}).strict(), {
     alias: "warm-pools-changed",
