@@ -14,6 +14,7 @@ import ts from "typescript";
 const plainFields = "the fields have no experimental_ in their names";
 const accessProblems =
   "problem can also say that sharing is off or that the person was removed";
+const projectPickerShortcut = "the project picker has a shortcut of its own";
 const oneSnapshot =
   "every value that can be followed has the shape of Snapshot";
 
@@ -54,6 +55,8 @@ const api = {
     "@get-bb/plugin/server: DispatchContext": plainFields,
     "server.Access.session": accessProblems,
     "app.Access.session": accessProblems,
+    "server.System.config": projectPickerShortcut,
+    "server.System.settings.replaceKeyboard": projectPickerShortcut,
     "server.Providers.states": plainFields,
     "server.Providers.state": plainFields,
     "server.Threads.timeline.list": plainFields,
