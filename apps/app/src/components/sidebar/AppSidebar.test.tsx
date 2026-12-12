@@ -1,5 +1,11 @@
 // @vitest-environment jsdom
-import { act, cleanup, render } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createStore, Provider } from "jotai";
 import type { ReactNode } from "react";
@@ -200,6 +206,18 @@ describe("AppSidebar", () => {
     });
     expect(window.location.pathname).toBe("/projects/proj_1/threads/thr_b");
     expect(rowClicks).not.toHaveBeenCalled();
+  });
+
+  it("opens the new-thread screen with its project menu requested from the New thread button", () => {
+    renderSidebarAtThread(["thr_a"]);
+
+    fireEvent.click(screen.getByRole("button", { name: "New thread" }));
+
+    expect(window.location.pathname).toBe("/");
+    expect(window.history.state?.usr).toEqual({
+      focusPrompt: true,
+      pickProject: true,
+    });
   });
 
   it("jumps to a numbered sidebar thread without clicking its row", () => {

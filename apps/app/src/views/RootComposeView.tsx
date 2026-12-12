@@ -217,7 +217,7 @@ export function readRootComposeSectionTargetFromLocationState(
     return sectionId ? { sectionId, kind: "set" } : { kind: "clear" };
   }
 
-  if ("focusPrompt" in state && state.focusPrompt === true) {
+  if (shouldStartComposingFromLocationState(state)) {
     return { kind: "clear" };
   }
 
@@ -228,7 +228,17 @@ export function shouldStartComposingFromLocationState(state: unknown): boolean {
   if (typeof state !== "object" || state === null) {
     return false;
   }
-  return "focusPrompt" in state && state.focusPrompt === true;
+  return (
+    ("focusPrompt" in state && state.focusPrompt === true) ||
+    shouldPickProjectFromLocationState(state)
+  );
+}
+
+export function shouldPickProjectFromLocationState(state: unknown): boolean {
+  if (typeof state !== "object" || state === null) {
+    return false;
+  }
+  return "pickProject" in state && state.pickProject === true;
 }
 
 interface BuildMobileRecentThreadsArgs {
@@ -491,6 +501,14 @@ function RootComposeSurface({
   const navigateRoute = useImmediateRouteNavigate();
   const [, setPlacement] = useRootComposePlacement();
   const isPointerCoarse = usePointerCoarse();
+  const [pickProjectPending, setPickProjectPending] = useState(false);
+  const projectOpenRequest = useMemo(
+    () =>
+      pickProjectPending
+        ? { onHandled: () => setPickProjectPending(false) }
+        : undefined,
+    [pickProjectPending],
+  );
   const quickCreateProject = useQuickCreateProjectController();
   const {
     projectId,
@@ -612,7 +630,9 @@ function RootComposeSurface({
     } else if (environmentTarget?.kind === "host") {
       selectHostForNewEnvironment(environmentTarget.hostId);
     }
-    if (shouldStartComposingFromLocationState(location.state)) {
+    if (shouldPickProjectFromLocationState(location.state)) {
+      window.requestAnimationFrame(() => setPickProjectPending(true));
+    } else if (shouldStartComposingFromLocationState(location.state)) {
       window.requestAnimationFrame(focusPromptBox);
     }
     void navigate(getRootComposeRoutePath() + location.search, {
@@ -656,7 +676,8 @@ function RootComposeSurface({
     typeof location.state === "object" &&
     location.state !== null &&
     "focusPrompt" in location.state &&
-    location.state.focusPrompt === true;
+    location.state.focusPrompt === true &&
+    !shouldPickProjectFromLocationState(location.state);
   useEffect(() => {
     if (!shouldFocusPrompt || isPointerCoarse) return;
     const handle = window.requestAnimationFrame(focusPromptBox);
@@ -1452,6 +1473,7 @@ function RootComposeSurface({
     pluginComposerHost,
     textEffects: promptTextEffects,
     allowNoProject: true,
+    projectOpenRequest,
     createProject: {
       onCreate: quickCreateProject.openCreateDialog,
       disabled:
