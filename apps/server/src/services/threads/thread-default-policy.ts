@@ -21,9 +21,17 @@ import { ApiError } from "../../errors.js";
 import { callHostRetryableOnlineRpc } from "../hosts/online-rpc.js";
 import { requireConnectedPrimaryHostId } from "../hosts/primary-host.js";
 import { ensureHostSessionReadyForWork } from "../hosts/host-lifecycle.js";
-import type { GitCheckoutInspector } from "../environments/provider-availability.js";
+import {
+  resolvePluginEnvironmentProviderAvailability,
+  type GitCheckoutInspector,
+} from "../environments/provider-availability.js";
+import {
+  getNonDestroyedHostWithStatus,
+  requirePublicProject,
+} from "../lib/entity-lookup.js";
 import {
   findProjectDefaultSourceHostId,
+  projectCheckoutPathOnHost,
   resolveProjectWorkspaceTarget,
 } from "../projects/project-workspace.js";
 import {
@@ -307,6 +315,91 @@ async function projectSourceHasWorktreeBase(
   return inspection.defaultWorktreeBaseBranch !== null;
 }
 
+async function isGitWorktreeAvailableForProject(
+  deps: WorkSessionDeps,
+  args: { projectId: string; hostId: string; sourcePath: string | null },
+): Promise<boolean> {
+  const record = getEnvironmentProvider(
+    DEFAULT_ENVIRONMENT_PROVIDER_ID.gitWorktree,
+  );
+  if (record === undefined || record.provider.availability === null) {
+    return true;
+  }
+  const project = requirePublicProject(deps.db, args.projectId);
+  const host = getNonDestroyedHostWithStatus(deps, args.hostId);
+  if (host === null) {
+    return true;
+  }
+  const resolution = await resolvePluginEnvironmentProviderAvailability(
+    record,
+    {
+      project,
+      host,
+      projectCheckout:
+        args.sourcePath === null ? null : { path: args.sourcePath },
+      gitRemote: project.gitRemoteUrl,
+    },
+  );
+  return resolution.ok && resolution.availability.status === "available";
+}
+
+async function resolveWorktreeOrCheckoutOnHost(
+  deps: WorkSessionDeps,
+  args: {
+    projectId: string;
+    hostId: string;
+    parentEnvironment: ReturnType<typeof getEnvironment>;
+  },
+): Promise<ResolvedCreateThreadEnvironment> {
+  const sourcePath = projectCheckoutPathOnHost(
+    deps,
+    args.projectId,
+    args.hostId,
+  );
+  if (
+    !(await isGitWorktreeAvailableForProject(deps, {
+      projectId: args.projectId,
+      hostId: args.hostId,
+      sourcePath: sourcePath ?? null,
+    }))
+  ) {
+    const parentEnvironment = args.parentEnvironment;
+    if (
+      parentEnvironment !== null &&
+      parentEnvironment.status === "ready" &&
+      parentEnvironment.projectId === args.projectId &&
+      parentEnvironment.hostId === args.hostId &&
+      parentEnvironment.path !== null &&
+      !parentEnvironment.providerOwnsPath
+    ) {
+      return { type: "reuse", environmentId: parentEnvironment.id };
+    }
+    const checkoutPath =
+      sourcePath ??
+      resolveProjectWorkspaceTarget(deps, {
+        hostId: args.hostId,
+        projectId: args.projectId,
+      }).path;
+    return {
+      type: "provider",
+      environmentProviderId: requireDefaultEnvironmentProvider(
+        DEFAULT_ENVIRONMENT_PROVIDER_ID.projectCheckout,
+      ),
+      machine: { type: "existing", hostId: args.hostId },
+      inputs: checkoutProviderInputs(checkoutPath, undefined),
+    };
+  }
+
+  return {
+    type: "provider",
+    environmentProviderId: requireDefaultEnvironmentProvider(
+      DEFAULT_ENVIRONMENT_PROVIDER_ID.gitWorktree,
+    ),
+    machine: { type: "existing", hostId: args.hostId },
+    inputs: worktreeProviderInputs({ kind: "default" }),
+  };
+}
+
 export async function resolveProjectDefaultThreadEnvironment(
   deps: WorkSessionDeps,
   args: { projectId: string; inspectGitCheckout: GitCheckoutInspector },
@@ -331,6 +424,11 @@ export async function resolveProjectDefaultThreadEnvironment(
     projectId: args.projectId,
   });
   if (
+    !(await isGitWorktreeAvailableForProject(deps, {
+      projectId: args.projectId,
+      hostId,
+      sourcePath: source.path,
+    })) ||
     !(await projectSourceHasWorktreeBase(
       deps,
       args.inspectGitCheckout,
@@ -426,14 +524,11 @@ export async function resolveCreateThreadEnvironment(
     if (parentEnvironment === null) {
       throw new Error("Parent thread environment is missing");
     }
-    return {
-      type: "provider",
-      environmentProviderId: requireDefaultEnvironmentProvider(
-        DEFAULT_ENVIRONMENT_PROVIDER_ID.gitWorktree,
-      ),
-      machine: { type: "existing", hostId: parentEnvironment.hostId },
-      inputs: worktreeProviderInputs({ kind: "default" }),
-    };
+    return resolveWorktreeOrCheckoutOnHost(deps, {
+      projectId: args.projectId,
+      hostId: parentEnvironment.hostId,
+      parentEnvironment,
+    });
   }
   const environment =
     args.requestedEnvironment.type === "project-default"
@@ -461,17 +556,16 @@ export async function resolveCreateThreadEnvironment(
   }
 
   if (hasLiveParent && isImplicitHostDefaultEnvironment(environment)) {
-    return {
-      type: "provider",
-      environmentProviderId: requireDefaultEnvironmentProvider(
-        DEFAULT_ENVIRONMENT_PROVIDER_ID.gitWorktree,
-      ),
-      machine: {
-        type: "existing",
-        hostId: requireHostEnvironmentId(environment),
-      },
-      inputs: worktreeProviderInputs({ kind: "default" }),
-    };
+    const hostId = requireHostEnvironmentId(environment);
+    const parentEnvironment =
+      parentThread?.environmentId == null
+        ? null
+        : getEnvironment(deps.db, parentThread.environmentId);
+    return resolveWorktreeOrCheckoutOnHost(deps, {
+      projectId: args.projectId,
+      hostId,
+      parentEnvironment,
+    });
   }
   if (
     hasLiveParent &&
@@ -480,6 +574,21 @@ export async function resolveCreateThreadEnvironment(
       DEFAULT_ENVIRONMENT_PROVIDER_ID.projectCheckout &&
     args.requestedEnvironment.type === "project-default"
   ) {
+    if (
+      environment.machine?.type === "existing" &&
+      !(await isGitWorktreeAvailableForProject(deps, {
+        projectId: args.projectId,
+        hostId: environment.machine.hostId,
+        sourcePath:
+          projectCheckoutPathOnHost(
+            deps,
+            args.projectId,
+            environment.machine.hostId,
+          ) ?? null,
+      }))
+    ) {
+      return environment;
+    }
     return {
       type: "provider",
       environmentProviderId: requireDefaultEnvironmentProvider(

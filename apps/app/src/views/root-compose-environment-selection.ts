@@ -235,6 +235,20 @@ function resolveProjectlessEnvironmentValue({
     : encodeProviderValue(defaultProvider.id);
 }
 
+function isProviderUsable(provider: SystemEnvironmentProvider): boolean {
+  if (provider.availability?.status === "unavailable") {
+    return false;
+  }
+  const machineStatuses = Object.values(provider.machineAvailability);
+  if (
+    machineStatuses.length > 0 &&
+    machineStatuses.every((status) => status?.status === "unavailable")
+  ) {
+    return false;
+  }
+  return true;
+}
+
 export function resolveRootComposeEffectiveEnvironmentValue({
   environmentSelectionValue,
   environmentProviders,
@@ -263,10 +277,11 @@ export function resolveRootComposeEffectiveEnvironmentValue({
   if (environmentProviders === undefined) {
     return "";
   }
-  const providerRegistered = (environmentProviderId: string): boolean =>
-    environmentProviders.some(
-      (provider) => provider.id === environmentProviderId,
-    );
+  const checkoutProvider = environmentProviders.find(
+    (provider) => provider.id === PROJECT_CHECKOUT_ENVIRONMENT_PROVIDER_ID,
+  );
+  const checkoutUsable =
+    checkoutProvider !== undefined && isProviderUsable(checkoutProvider);
   const selectedProvider =
     parsedSelection?.type === "provider"
       ? environmentProviders.find(
@@ -278,7 +293,7 @@ export function resolveRootComposeEffectiveEnvironmentValue({
     knownHostIds.has(primaryHostId) &&
     findLocalPathProjectSourceForHost(projectSources, primaryHostId) !==
       undefined &&
-    providerRegistered(PROJECT_CHECKOUT_ENVIRONMENT_PROVIDER_ID)
+    checkoutUsable
       ? encodeProviderValue(PROJECT_CHECKOUT_ENVIRONMENT_PROVIDER_ID)
       : "";
 
@@ -297,11 +312,22 @@ export function resolveRootComposeEffectiveEnvironmentValue({
       : fallbackValue;
   }
 
-  if (
-    selectedProvider !== undefined &&
-    (selectedProvider.machineProviderId !== null || primaryHostId !== null)
-  ) {
-    return environmentSelectionValue;
+  if (selectedProvider !== undefined) {
+    if (!isProviderUsable(selectedProvider)) {
+      if (fallbackValue !== "") {
+        return fallbackValue;
+      }
+      return checkoutUsable &&
+        projectSources.some(
+          (source) =>
+            source.type === "local_path" && knownHostIds.has(source.hostId),
+        )
+        ? encodeProviderValue(PROJECT_CHECKOUT_ENVIRONMENT_PROVIDER_ID)
+        : "";
+    }
+    if (selectedProvider.machineProviderId !== null || primaryHostId !== null) {
+      return environmentSelectionValue;
+    }
   }
 
   return fallbackValue;
