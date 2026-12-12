@@ -31,9 +31,14 @@ vi.mock("@/components/commands/AppCommandProvider", () => ({
   ) => {
     if (enabled) commandHandlers.set(command, handler);
   },
+  useAppCommandRunner: () => ({
+    dispatch: () => false,
+    getShortcutCommand: () => null,
+    isCommandAvailable: () => false,
+  }),
   useAppCommandShortcut: () => ({
-    label: "⌘⇧P",
-    ariaKeyshortcuts: "Meta+Shift+P",
+    label: "⌘⌥P",
+    ariaKeyshortcuts: "Meta+Alt+P",
   }),
   useIsAppCommandModifierHeld: () => false,
 }));
@@ -152,13 +157,13 @@ describe("ProjectSelector projectPicker.toggle", () => {
     expect(
       screen.queryByRole("combobox", { name: "Search projects" }),
     ).toBeNull();
-    expect(trigger.getAttribute("aria-keyshortcuts")).toBe("Meta+Shift+P");
+    expect(trigger.getAttribute("aria-keyshortcuts")).toBe("Meta+Alt+P");
   });
 
   it("shows the shortcut in the trigger's label", () => {
     const trigger = renderSelector({ registerToggleCommand: true });
 
-    expect(trigger.getAttribute("aria-label")).toBe("Project: alpha (⌘⇧P)");
+    expect(trigger.getAttribute("aria-label")).toBe("Project: alpha (⌘⌥P)");
   });
 
   it("does not register for a selector that did not opt in", () => {
