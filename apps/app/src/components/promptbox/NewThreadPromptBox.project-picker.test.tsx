@@ -249,3 +249,53 @@ describe("the new-thread box after a New thread action", () => {
     await waitFor(() => expect(document.activeElement).toBe(trigger));
   });
 });
+
+describe("the new-thread box after a New thread action on a coarse pointer", () => {
+  const originalMatchMedia = window.matchMedia;
+
+  beforeEach(() => {
+    window.matchMedia = ((query: string) => ({
+      matches: query.includes("pointer: coarse"),
+      media: query,
+      onchange: null,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      addListener: () => {},
+      removeListener: () => {},
+      dispatchEvent: () => false,
+    })) as typeof window.matchMedia;
+  });
+
+  afterEach(() => {
+    window.matchMedia = originalMatchMedia;
+  });
+
+  it("puts the cursor in the prompt box after Enter", async () => {
+    const { onChange } = await renderWithRequest();
+    fireEvent.keyDown(searchBox(), { key: "Enter" });
+    await waitFor(() => expect(screen.queryByRole("combobox")).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(promptEditor()));
+    expect(onChange).toHaveBeenCalledWith("proj_charlie");
+  });
+
+  it("puts the cursor in the prompt box after a digit picks a recent project", async () => {
+    const { onChange } = await renderWithRequest();
+    fireEvent.keyDown(searchBox(), { key: "2" });
+    await waitFor(() => expect(document.activeElement).toBe(promptEditor()));
+    expect(onChange).toHaveBeenCalledWith("proj_bravo");
+  });
+
+  it("puts the cursor in the prompt box after Escape", async () => {
+    const { onChange } = await renderWithRequest();
+    fireEvent.keyDown(searchBox(), { key: "Escape" });
+    await waitFor(() => expect(document.activeElement).toBe(promptEditor()));
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("still leaves the prompt box alone when anything else asks to focus it", async () => {
+    await openNewThreadBox();
+    requestComposerFocus(STORAGE_KEY);
+    await new Promise((resolve) => window.setTimeout(resolve, 50));
+    expect(document.activeElement).not.toBe(promptEditor());
+  });
+});
