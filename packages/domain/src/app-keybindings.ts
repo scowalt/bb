@@ -347,15 +347,17 @@ const appDefaultKeybindingSchema = appKeybindingSchema.extend({
 });
 export type AppDefaultKeybinding = z.infer<typeof appDefaultKeybindingSchema>;
 
+export type KeyboardSurface = "desktop" | "mobile" | "web";
+
 export function isAppKeybindingAvailableForClient(
   binding: AppKeybinding | AppDefaultKeybinding,
-  client: { isDesktop: boolean; platform: string },
+  client: { surface: KeyboardSurface; platform: string },
 ): boolean {
   const platform = keyboardPlatform(client.platform);
-  if (binding.desktopOnly && !client.isDesktop) return false;
-  if (binding.when.all.includes("webSurface") && client.isDesktop) return false;
-  if (binding.when.none.includes("webSurface") && !client.isDesktop)
-    return false;
+  const isBrowserTab = client.surface === "web";
+  if (binding.desktopOnly && client.surface !== "desktop") return false;
+  if (binding.when.all.includes("webSurface") && !isBrowserTab) return false;
+  if (binding.when.none.includes("webSurface") && isBrowserTab) return false;
   for (const candidate of keyboardPlatformSchema.options) {
     const context = `${candidate}Platform` as const;
     if (binding.when.all.includes(context) && platform !== candidate)
