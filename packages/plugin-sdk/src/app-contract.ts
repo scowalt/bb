@@ -3915,8 +3915,12 @@ export interface ExperimentalComposerEditor {
   insertAtCursor(value: ComposerDraft, block: boolean): boolean;
   /** Focus the editor, keeping its selection; false when it cannot take focus. */
   focus(): boolean;
-  /** Focus the editor with the caret at the end of the draft. */
-  focusEnd(): void;
+  /**
+   * Focus the editor with the caret at the end of the draft. Touch pointers
+   * skip it, so the on-screen keyboard stays down, unless `allowCoarsePointer`
+   * is set.
+   */
+  focusEnd(options?: { allowCoarsePointer?: boolean }): void;
   /** Whether threads dragged from the sidebar can be dropped now. */
   acceptsThreadDrop(): boolean;
   /**

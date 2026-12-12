@@ -11,6 +11,7 @@ export interface NewThreadOptions {
   initialPrompt?: InitialPromptSeed;
   replaceInitialPrompt?: boolean;
   focusPrompt?: boolean;
+  pickProject?: boolean;
   placement?: ThreadCreationPlacement;
   environmentId?: string;
   hostId?: string;
@@ -35,6 +36,7 @@ function newThreadRouteState(
   const hostId = options.hostId?.trim() ?? "";
   return {
     ...(options.focusPrompt === true ? { focusPrompt: true } : {}),
+    ...(options.pickProject === true ? { pickProject: true } : {}),
     ...(options.initialPrompt !== undefined && options.initialPrompt !== ""
       ? { initialPrompt: options.initialPrompt }
       : {}),
@@ -68,7 +70,10 @@ export function openNewThread({
     if (placed.layout !== layout) store.set(splitLayoutAtom, placed.layout);
     alreadyOpen = placed.alreadyOpen;
   }
-  const state = newThreadRouteState(options);
+  const state = newThreadRouteState({
+    ...options,
+    pickProject: options.pickProject === true && !isCompact,
+  });
   void navigate(getRootComposeRoutePath(), {
     ...(options.replace === true || alreadyOpen ? { replace: true } : {}),
     ...(Object.keys(state).length > 0 ? { state } : {}),

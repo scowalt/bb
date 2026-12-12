@@ -671,6 +671,13 @@ Control-arrow editing. `pane.focus.previous` / `pane.focus.next` and
 unassigned and act on the focused pane's open thread; Mark read and Pin toggle
 like the matching thread menu item.
 
+New thread (`thread.new`, its Mac menu item, and the sidebar's New thread
+button) opens the new-thread view with the project menu already open and its
+search box focused, showing the project the thread would use. Press Enter to
+keep it, or type a few letters of another project and press Enter. When the
+menu closes, by a pick, Enter, a digit or Escape, the cursor lands in the
+prompt box. The menu stays closed on phone-sized viewports.
+
 | Area               | Command                                      | Default                     | Availability             |
 | ------------------ | -------------------------------------------- | --------------------------- | ------------------------ |
 | Palette            | Quick palette                                | `Mod+Shift+P`               | All clients              |
