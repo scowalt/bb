@@ -962,17 +962,33 @@ export function NewThreadComposer({
 
   const { providers: registeredEnvironmentProviders } =
     useSystemEnvironmentProviders();
-  const environmentProviders = useMemo(
-    () =>
-      registeredEnvironmentProviders?.filter((provider) =>
-        isProjectless
-          ? !provider.requires.projectCheckout && !provider.requires.gitRemote
-          : !provider.requires.projectless,
-      ),
-    [isProjectless, registeredEnvironmentProviders],
-  );
   const { providers: projectEnvironmentProviders } =
     useSystemEnvironmentProviders({ projectId });
+  const environmentProviders = useMemo(
+    () =>
+      registeredEnvironmentProviders
+        ?.filter((provider) =>
+          isProjectless
+            ? !provider.requires.projectCheckout && !provider.requires.gitRemote
+            : !provider.requires.projectless,
+        )
+        .map((provider) => {
+          const projectScoped = projectEnvironmentProviders?.find(
+            (candidate) => candidate.id === provider.id,
+          );
+          return projectScoped === undefined
+            ? provider
+            : {
+                ...provider,
+                machineAvailability: projectScoped.machineAvailability,
+              };
+        }),
+    [
+      isProjectless,
+      projectEnvironmentProviders,
+      registeredEnvironmentProviders,
+    ],
+  );
   const projectGitRemoteUrl = currentProject?.gitRemoteUrl;
   const environmentProvidersByHostId = useMemo(
     () =>
@@ -993,20 +1009,11 @@ export function NewThreadComposer({
             )
             .map((provider) => ({
               ...provider,
-              availability:
-                projectEnvironmentProviders?.find(
-                  (candidate) => candidate.id === provider.id,
-                )?.machineAvailability[host.id] ?? null,
+              availability: provider.machineAvailability[host.id] ?? null,
             })),
         ]),
       ),
-    [
-      availableHosts,
-      environmentProviders,
-      projectEnvironmentProviders,
-      projectGitRemoteUrl,
-      projectSources,
-    ],
+    [availableHosts, environmentProviders, projectGitRemoteUrl, projectSources],
   );
   const { providers: machineProviders } = useSystemMachineProviders();
   const pluginList = usePluginShellSummary();
