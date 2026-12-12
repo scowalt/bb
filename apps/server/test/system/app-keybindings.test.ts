@@ -14,10 +14,16 @@ import { readJson } from "../helpers/json.js";
 import { withTestHarness } from "../helpers/test-app.js";
 
 const DEFAULT_KEYBINDING_CLIENTS = [
-  { name: "desktop-mac", isDesktop: true, isMac: true, platform: "mac" },
-  { name: "desktop-other", isDesktop: true, isMac: false, platform: "linux" },
-  { name: "web-mac", isDesktop: false, isMac: true, platform: "mac" },
-  { name: "web-other", isDesktop: false, isMac: false, platform: "linux" },
+  { name: "desktop-mac", surface: "desktop", isMac: true, platform: "mac" },
+  {
+    name: "desktop-other",
+    surface: "desktop",
+    isMac: false,
+    platform: "linux",
+  },
+  { name: "web-mac", surface: "web", isMac: true, platform: "mac" },
+  { name: "web-other", surface: "web", isMac: false, platform: "linux" },
+  { name: "shell-ipad", surface: "mobile", isMac: true, platform: "iPad" },
 ] as const;
 
 function shortcutIdentity(
@@ -109,7 +115,11 @@ describe("app keybindings", () => {
 
   it("preserves non-Mac Ctrl arrow editing while keeping navigation rebindable", () => {
     const defaults = applyAppKeybindingOverrides(DEFAULT_APP_KEYBINDINGS, []);
-    const client = { isDesktop: false, isMac: false, platform: "linux" };
+    const client = {
+      surface: "web",
+      isMac: false,
+      platform: "linux",
+    } as const;
     for (const key of ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"]) {
       for (const shiftKey of [false, true]) {
         const input = {
@@ -309,6 +319,15 @@ describe("app keybindings", () => {
     ["desktop-mac", "Mod+Shift+R", [], "window.forceReload"],
     ["desktop-other", "Mod+R", [], null],
     ["web-mac", "Mod+R", [], null],
+    ["shell-ipad", "Mod+1", [], "thread.jump.1"],
+    ["shell-ipad", "Mod+9", [], "thread.jump.9"],
+    ["shell-ipad", "Ctrl+1", [], null],
+    ["shell-ipad", "Mod+N", [], "thread.new"],
+    ["shell-ipad", "Mod+Shift+T", [], "panel.reopenClosedTab"],
+    ["shell-ipad", "Mod+Shift+[", [], "thread.previous"],
+    ["shell-ipad", "Ctrl+Shift+[", [], null],
+    ["shell-ipad", "Mod+Shift+N", [], null],
+    ["shell-ipad", "Mod+R", [], null],
   ] as const)(
     "on %s, %s with %j resolves to %s by default",
     (clientName, chord, extraContexts, expected) => {
@@ -329,7 +348,7 @@ describe("app keybindings", () => {
       };
       const active: string[] = [
         "mainSurface",
-        ...(client.isDesktop ? [] : ["webSurface"]),
+        ...(client.surface === "web" ? ["webSurface"] : []),
         ...(client.isMac ? ["macPlatform"] : []),
         ...extraContexts,
       ];
@@ -671,7 +690,7 @@ it("resolves platform overrides before general bindings regardless of ordering",
         bindings
           .filter((binding) =>
             isAppKeybindingAvailableForClient(binding, {
-              isDesktop: false,
+              surface: "web",
               platform,
             }),
           )

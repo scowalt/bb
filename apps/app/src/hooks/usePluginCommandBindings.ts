@@ -7,8 +7,7 @@ import {
 } from "@bb/domain";
 import { useSystemConfig } from "@/hooks/queries/system-queries";
 import { useBuiltinPluginIds, usePluginSlotKind } from "@/lib/plugin-slots";
-import { browserPlatform } from "@/lib/app-keybindings";
-import { getBbDesktopInfo } from "@/lib/bb-desktop";
+import { browserPlatform, keyboardSurface } from "@/lib/app-keybindings";
 import { resolvePluginCommandDefaults } from "@/lib/plugin-command-keybindings";
 
 const EMPTY_DEFAULTS: AppDefaultKeybindings = [];
@@ -20,7 +19,7 @@ export function usePluginCommandBindings() {
   const builtinPluginIds = useBuiltinPluginIds();
   const builtInDefaults = data?.defaultKeybindings ?? EMPTY_DEFAULTS;
   const overrides = data?.keybindingOverrides ?? EMPTY_OVERRIDES;
-  const isDesktop = getBbDesktopInfo() !== null;
+  const surface = keyboardSurface();
   const platform = browserPlatform();
   return useMemo(() => {
     const pluginDefaults: AppDefaultKeybindings = commandPaletteActions.map(
@@ -50,7 +49,7 @@ export function usePluginCommandBindings() {
     const resolved = resolvePluginCommandDefaults(
       [...builtInDefaults, ...pluginDefaults],
       overrides,
-      isDesktop,
+      surface,
       platform,
       bundledCommands,
     );
@@ -71,7 +70,7 @@ export function usePluginCommandBindings() {
     builtinPluginIds,
     commandPaletteActions,
     data?.keybindings,
-    isDesktop,
+    surface,
     overrides,
     platform,
   ]);
