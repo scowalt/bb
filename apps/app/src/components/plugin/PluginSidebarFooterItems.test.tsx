@@ -46,6 +46,7 @@ import {
 import { LocationProbe } from "@/test/location-probe";
 import { PluginActionContextProvider } from "@/lib/plugin-action-context-provider";
 import { createQueryClientTestHarness } from "@/test/queryClientTestHarness";
+import { ProjectSelector } from "@/components/pickers/ProjectSelector";
 
 function registrationSet(
   overrides: Partial<PluginRegistrationSet>,
@@ -730,5 +731,96 @@ describe("PluginSidebarFooterItems", () => {
       await screen.findByRole("menuitem", { name: "Report a bug" }),
     );
     expect(run).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("Escape with a footer disclosure open", () => {
+  const PROJECTS = [
+    { id: "proj_alpha", name: "Alpha Web" },
+    { id: "proj_bravo", name: "Bravo API" },
+    { id: "proj_charlie", name: "Charlie Docs" },
+    { id: "proj_delta", name: "Delta Mobile" },
+    { id: "proj_echo", name: "Echo Infra" },
+    { id: "proj_foxtrot", name: "Foxtrot Design" },
+  ];
+
+  const OPEN_REQUEST = { onHandled: () => {} };
+
+  function registerUsageDisclosure() {
+    const definition = definePluginApp((app) => {
+      app.experimental_sidebarFooter.register({
+        kind: "disclosure",
+        id: "usage",
+        label: "Provider usage",
+        icon: "ChartColumn",
+        component: UsageDisclosure,
+      });
+    });
+    setPluginSlotRegistrations(
+      "usage-plugin",
+      collectPluginAppRegistrations(definition),
+    );
+  }
+
+  function FooterWithProjectMenu() {
+    const disclosure = usePluginSidebarFooterDisclosure();
+    return (
+      <>
+        <textarea aria-label="Prompt" />
+        <ProjectSelector
+          projects={PROJECTS}
+          value="proj_charlie"
+          onChange={() => {}}
+          openRequest={OPEN_REQUEST}
+          onCloseFocus={() => screen.getByLabelText("Prompt").focus()}
+        />
+        <PluginSidebarFooterDisclosure
+          item={disclosure.activeItem}
+          onDismiss={disclosure.dismiss}
+        />
+        <SidebarMenu>
+          <PluginSidebarFooterItems
+            onCustomize={() => {}}
+            activeDisclosureKey={disclosure.activeKey}
+            onDisclosureCommand={disclosure.handleCommand}
+          />
+        </SidebarMenu>
+      </>
+    );
+  }
+
+  it("closes the project menu, keeps the cursor in the prompt, and leaves the disclosure open", async () => {
+    registerUsageDisclosure();
+    renderWithProviders(<FooterWithProjectMenu />);
+    const trigger = screen.getByRole("button", { name: "Provider usage" });
+    fireEvent.click(trigger);
+    expect(screen.getByText("Provider usage content")).toBeDefined();
+
+    const search = await screen.findByRole("combobox", {
+      name: "Search projects",
+    });
+    await waitFor(() => expect(document.activeElement).toBe(search));
+    fireEvent.keyDown(search, { key: "Escape" });
+
+    await waitFor(() => expect(screen.queryByRole("combobox")).toBeNull());
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByLabelText("Prompt")),
+    );
+    expect(screen.getByText("Provider usage content")).toBeDefined();
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("still dismisses the disclosure on a plain Escape and returns focus to its button", () => {
+    registerUsageDisclosure();
+    renderWithProviders(<FooterWithProjectMenu />);
+    const trigger = screen.getByRole("button", { name: "Provider usage" });
+    fireEvent.click(trigger);
+    expect(screen.getByText("Provider usage content")).toBeDefined();
+
+    fireEvent.keyDown(document.body, { key: "Escape" });
+
+    expect(screen.queryByText("Provider usage content")).toBeNull();
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(trigger);
   });
 });

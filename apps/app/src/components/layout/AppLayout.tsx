@@ -544,6 +544,7 @@ function AppLayoutContent({ children }: AppLayoutProps) {
     openNewThread({
       ...(projectId !== undefined ? { projectId } : {}),
       focusPrompt: true,
+      pickProject: true,
     });
     return true;
   });
