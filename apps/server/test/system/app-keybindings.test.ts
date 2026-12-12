@@ -288,26 +288,26 @@ describe("app keybindings", () => {
         commandPair(paneCommand, THREAD_JUMP_APP_COMMAND_IDS[index]),
     );
     const allowedCollisions = DEFAULT_KEYBINDING_CLIENTS.flatMap((client) =>
-      [
-        ...intentionalCommandPairs,
-        commandPair("palette.open", "projectPicker.toggle"),
-      ].map((pair) => `${client.name}:${pair}`),
+      intentionalCommandPairs.map((pair) => `${client.name}:${pair}`),
     );
     expect([...actualCollisions].sort()).toEqual(allowedCollisions.sort());
   });
 
   it.each(DEFAULT_KEYBINDING_CLIENTS)(
-    "Mod+Shift+P toggles the project picker ahead of the command palette in a composer: $name",
+    "Mod+Alt+P toggles the project picker and Mod+Shift+P stays the command palette: $name",
     (client) => {
-      const input = {
-        key: "p",
+      const chord = (alt: boolean) => ({
+        key: alt && client.isMac ? "π" : "p",
         code: "KeyP",
         metaKey: client.isMac,
         ctrlKey: !client.isMac,
-        altKey: false,
-        shiftKey: true,
-      };
-      const commandsFor = (active: readonly string[]) =>
+        altKey: alt,
+        shiftKey: !alt,
+      });
+      const commandsFor = (
+        input: ReturnType<typeof chord>,
+        active: readonly string[],
+      ) =>
         applyAppKeybindingOverrides(DEFAULT_APP_KEYBINDINGS, [])
           .filter(
             (binding) =>
@@ -322,20 +322,30 @@ describe("app keybindings", () => {
         ...(client.surface === "web" ? ["webSurface"] : []),
         ...(client.isMac ? ["macPlatform"] : []),
       ];
+      const projectPicker = chord(true);
+      const palette = chord(false);
 
-      expect(commandsFor(surface)).toEqual(["palette.open"]);
-      expect(commandsFor([...surface, "promptAvailable"]).at(-1)).toBe(
-        "projectPicker.toggle",
-      );
-      expect(commandsFor([...surface, "projectPickerOpen"]).at(-1)).toBe(
-        "projectPicker.toggle",
-      );
-      expect(commandsFor([...surface, "promptAvailable", "modalOpen"])).toEqual(
-        [],
-      );
       expect(
-        commandsFor([...surface, "promptAvailable", "terminalFocus"]),
-      ).toEqual(["palette.open"]);
+        commandsFor(projectPicker, [...surface, "promptAvailable"]),
+      ).toEqual(["projectPicker.toggle"]);
+      expect(
+        commandsFor(projectPicker, [...surface, "projectPickerOpen"]),
+      ).toEqual(["projectPicker.toggle"]);
+      expect(
+        commandsFor(projectPicker, [
+          ...surface,
+          "promptAvailable",
+          "modalOpen",
+        ]),
+      ).toEqual([]);
+      for (const active of [
+        surface,
+        [...surface, "promptAvailable"],
+        [...surface, "projectPickerOpen"],
+        [...surface, "promptAvailable", "projectPickerOpen"],
+      ]) {
+        expect(commandsFor(palette, active)).toEqual(["palette.open"]);
+      }
     },
   );
 
