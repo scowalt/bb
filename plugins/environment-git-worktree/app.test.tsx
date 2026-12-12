@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { loadPluginApp, renderSlot } from "@get-bb/plugin-sdk/testing/app";
 import type { JsonValue } from "@get-bb/plugin-sdk/app";
 import { GIT_WORKTREE_ENVIRONMENT_PROVIDER_ID } from "./provider-id.js";
+import { worktreeRpcContract } from "./server.js";
 
 const app = await loadPluginApp(() => import("./app"));
 
@@ -483,5 +484,111 @@ describe("warm worktree hint", () => {
     expect(
       slot.getByRole("button", { name: "Worktree settings" }),
     ).toBeTruthy();
+  });
+});
+
+describe("project worktrees settings section", () => {
+  function settingsSlot() {
+    const registration = app.settingsSections.find(
+      (candidate) => candidate.id === "project-worktrees",
+    );
+    if (registration === undefined) {
+      throw new Error(
+        "the project-worktrees settings section was not registered",
+      );
+    }
+    return registration;
+  }
+
+  it("registers the Worktrees section above Warm worktrees", () => {
+    expect(app.settingsSections.map((section) => section.id)).toEqual([
+      "project-worktrees",
+      "warm-worktrees",
+    ]);
+  });
+
+  it("renders projects and toggles worktrees via RPC and realtime updates", async () => {
+    let projects = [
+      { projectId: "project-1", projectName: "App", worktreesEnabled: true },
+      { projectId: "project-2", projectName: "Docs", worktreesEnabled: false },
+    ];
+    const setEnabled = vi.fn((rawInput: unknown) => {
+      const input =
+        worktreeRpcContract.setProjectWorktreesEnabled.input.parse(rawInput);
+      projects = projects.map((project) =>
+        project.projectId === input.projectId
+          ? { ...project, worktreesEnabled: input.enabled }
+          : project,
+      );
+      return { projects };
+    });
+
+    const slot = renderSlot(
+      settingsSlot(),
+      {},
+      {
+        rpc: {
+          projectWorktreeSettings: () => ({ projects }),
+          setProjectWorktreesEnabled: setEnabled,
+        },
+      },
+    );
+
+    const appSwitch = await slot.findByRole("switch", {
+      name: "App worktrees",
+    });
+    const docsSwitch = slot.getByRole("switch", { name: "Docs worktrees" });
+    expect(appSwitch.getAttribute("aria-checked")).toBe("true");
+    expect(docsSwitch.getAttribute("aria-checked")).toBe("false");
+
+    fireEvent.click(appSwitch);
+    await waitFor(() => {
+      expect(setEnabled).toHaveBeenCalledWith({
+        projectId: "project-1",
+        enabled: false,
+      });
+      expect(appSwitch.getAttribute("aria-checked")).toBe("false");
+    });
+
+    projects = projects.map((project) =>
+      project.projectId === "project-2"
+        ? { ...project, worktreesEnabled: true }
+        : project,
+    );
+    await slot.emitRealtime("disabled-projects-changed", null);
+    await waitFor(() => {
+      expect(docsSwitch.getAttribute("aria-checked")).toBe("true");
+    });
+  });
+
+  it("shows an error alert when toggling fails", async () => {
+    const slot = renderSlot(
+      settingsSlot(),
+      {},
+      {
+        rpc: {
+          projectWorktreeSettings: () => ({
+            projects: [
+              {
+                projectId: "project-1",
+                projectName: "App",
+                worktreesEnabled: true,
+              },
+            ],
+          }),
+          setProjectWorktreesEnabled: () => {
+            throw new Error("save failed");
+          },
+        },
+      },
+    );
+
+    const appSwitch = await slot.findByRole("switch", {
+      name: "App worktrees",
+    });
+    fireEvent.click(appSwitch);
+    await waitFor(() => {
+      expect(slot.getByRole("alert").textContent).toContain("save failed");
+    });
   });
 });
