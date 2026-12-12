@@ -1,4 +1,7 @@
-import { useThreads } from "@/hooks/queries/thread-queries";
+import {
+  useRecentArchivedThreads,
+  useThreads,
+} from "@/hooks/queries/thread-queries";
 import { createCoreComposerActions } from "@/lib/plugin-composer-handle";
 import {
   addUploadedAttachment,
@@ -62,6 +65,7 @@ import {
   parseEnvironmentValue,
   REUSE_VALUE_WITHOUT_ENVIRONMENT,
 } from "@/components/pickers/environment-picker-value";
+import { buildProjectSelectorOptions } from "@/components/pickers/project-recency";
 import { providerInputsControlRequired } from "@/components/pickers/environment-provider-inputs";
 import { useMachineProviderInputs } from "@/components/pickers/machine-provider-inputs";
 import { formatModelLoadErrorText } from "@/components/pickers/model-load-error-message";
@@ -879,9 +883,16 @@ export function NewThreadComposer({
     () => currentProject?.sources ?? [],
     [currentProject?.sources],
   );
+  const recentArchivedThreadsQuery = useRecentArchivedThreads();
   const projectOptions = useMemo(
-    () => projects?.map(({ id, name }) => ({ id, name })) ?? [],
-    [projects],
+    () =>
+      buildProjectSelectorOptions(projects ?? [], [
+        ...(sidebarNavigationQuery.data?.projects.flatMap(
+          (project) => project.threads,
+        ) ?? []),
+        ...(recentArchivedThreadsQuery.data ?? []),
+      ]),
+    [projects, sidebarNavigationQuery.data, recentArchivedThreadsQuery.data],
   );
 
   const hostsQuery = useHosts();
