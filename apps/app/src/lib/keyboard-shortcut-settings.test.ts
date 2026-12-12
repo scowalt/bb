@@ -276,7 +276,7 @@ describe("keyboard shortcut settings", () => {
       },
     ];
     const conflicts = (command: KeyboardCommandId) =>
-      getShortcutConflicts(defaults, [], command, false, "Linux");
+      getShortcutConflicts(defaults, [], command, "web", "Linux");
     expect(conflicts("plugin:tasks/new-task")).toEqual([
       "plugin:tasks/archive",
       "thread.search",
@@ -302,7 +302,7 @@ describe("keyboard shortcut settings", () => {
       { command: "thread.new", shortcut: null, platform: "windows" },
     ]);
     expect(
-      getCommandShortcut(defaults, disabled, "thread.new", false, "Win32"),
+      getCommandShortcut(defaults, disabled, "thread.new", "web", "Win32"),
     ).toBeNull();
 
     expect(
@@ -346,7 +346,7 @@ describe("keyboard shortcut settings", () => {
         unassignedDefaults,
         assigned,
         "thread.rename",
-        false,
+        "web",
         "Win32",
       ),
     ).toEqual(shortcut);
@@ -357,17 +357,17 @@ describe("keyboard shortcut settings", () => {
 
   it("selects the active default for the current app surface", () => {
     expect(
-      getCommandShortcut(defaults, [], "thread.new", false, "Win32"),
+      getCommandShortcut(defaults, [], "thread.new", "web", "Win32"),
     ).toEqual(defaults[0]!.shortcut);
     expect(
-      getCommandShortcut(defaults, [], "thread.new", true, "Win32"),
+      getCommandShortcut(defaults, [], "thread.new", "desktop", "Win32"),
     ).toEqual(defaults[1]!.shortcut);
     expect(
       getCommandShortcut(
         [defaults[1]!],
         [{ command: "thread.new", shortcut: defaults[1]!.shortcut }],
         "thread.new",
-        false,
+        "web",
         "Win32",
       ),
     ).toBeNull();
@@ -395,13 +395,19 @@ describe("keyboard shortcut settings", () => {
     ];
 
     expect(
-      getCommandShortcut(platformDefaults, [], "thread.new", false, "MacIntel"),
+      getCommandShortcut(platformDefaults, [], "thread.new", "web", "MacIntel"),
     ).toEqual(platformDefaults[0]!.shortcut);
     expect(
-      getCommandShortcut(platformDefaults, [], "thread.new", false, "Win32"),
+      getCommandShortcut(platformDefaults, [], "thread.new", "web", "Win32"),
     ).toEqual(platformDefaults[1]!.shortcut);
     expect(
-      getCommandShortcut(platformDefaults, [], "thread.new", true, "MacIntel"),
+      getCommandShortcut(
+        platformDefaults,
+        [],
+        "thread.new",
+        "desktop",
+        "MacIntel",
+      ),
     ).toEqual(platformDefaults[2]!.shortcut);
   });
 });
@@ -415,11 +421,11 @@ it("shows compatibility bindings only on macOS and preserves their scope while e
     },
   ];
   expect(
-    getCommandShortcut(defaults, overrides, "thread.new", false, "MacIntel")
+    getCommandShortcut(defaults, overrides, "thread.new", "web", "MacIntel")
       ?.key,
   ).toBe("o");
   expect(
-    getCommandShortcut(defaults, overrides, "thread.new", false, "Linux")?.key,
+    getCommandShortcut(defaults, overrides, "thread.new", "web", "Linux")?.key,
   ).toBe("n");
   const edited = setCommandShortcutOverride(
     overrides,
@@ -435,7 +441,7 @@ it("shows compatibility bindings only on macOS and preserves their scope while e
       defaults,
       resetCommandShortcutOverride(edited, "thread.new", "MacIntel"),
       "thread.new",
-      false,
+      "web",
       "MacIntel",
     )?.key,
   ).toBe("n");
@@ -458,10 +464,10 @@ it("edits the effective platform override without losing other scopes and resets
     },
   ];
   expect(
-    getCommandShortcut(defaults, overrides, "thread.new", false, "MacIntel"),
+    getCommandShortcut(defaults, overrides, "thread.new", "web", "MacIntel"),
   ).toBeNull();
   expect(
-    getCommandShortcut(defaults, overrides, "thread.new", false, "Win32")?.key,
+    getCommandShortcut(defaults, overrides, "thread.new", "web", "Win32")?.key,
   ).toBe("w");
   const edited = setCommandShortcutOverride(
     overrides,
@@ -473,7 +479,7 @@ it("edits the effective platform override without losing other scopes and resets
     overrides.filter((override) => override.platform !== "windows"),
   );
   expect(
-    getCommandShortcut(defaults, edited, "thread.new", false, "Win32")?.key,
+    getCommandShortcut(defaults, edited, "thread.new", "web", "Win32")?.key,
   ).toBe("n");
   expect(resetCommandShortcutOverride(edited, "thread.new", "Win32")).toEqual([
     overrides[1],

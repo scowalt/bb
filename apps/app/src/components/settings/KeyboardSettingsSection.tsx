@@ -12,6 +12,7 @@ import {
   findAppKeybindingOverride,
   keyboardPlatform,
   type KeyboardCommandId,
+  type KeyboardSurface,
   type AppDefaultKeybindings,
   type AppKeybindingOverrides,
   type AppShortcut,
@@ -35,6 +36,7 @@ import {
 } from "@/lib/keyboard-shortcut-settings";
 import {
   browserPlatform,
+  keyboardSurface,
   presentAppShortcut,
   appShortcutMatchesQuery,
 } from "@/lib/app-keybindings";
@@ -50,7 +52,6 @@ import {
 } from "@bb/shared-ui/settings-section";
 import { ShortcutPill } from "@bb/shared-ui/shortcut-pill";
 import { PageHeaderActions } from "@/components/layout/page-header-actions";
-import { getBbDesktopInfo } from "@/lib/bb-desktop";
 import { isNonImeKey } from "@bb/shared-ui/lib/ime-keyboard";
 
 const EMPTY_OVERRIDES: AppKeybindingOverrides = [];
@@ -215,7 +216,7 @@ interface BuildKeyboardCommandRowModelArgs {
   defaultConflicts: readonly KeyboardCommandId[];
   command: KeyboardCommandId;
   defaults: AppDefaultKeybindings;
-  isDesktop: boolean;
+  surface: KeyboardSurface;
   overrides: AppKeybindingOverrides;
   platform: string;
 }
@@ -227,7 +228,7 @@ function buildKeyboardCommandRowModel({
   defaultConflicts,
   command,
   defaults,
-  isDesktop,
+  surface,
   overrides,
   platform,
 }: BuildKeyboardCommandRowModelArgs): KeyboardCommandRowModel {
@@ -235,7 +236,7 @@ function buildKeyboardCommandRowModel({
     defaults,
     overrides,
     command,
-    isDesktop,
+    surface,
     platform,
   );
   const customized =
@@ -251,27 +252,30 @@ function buildKeyboardCommandRowModel({
     defaults,
     [],
     command,
-    false,
+    "web",
     platform,
   );
   const desktopDefaultShortcut = getCommandShortcut(
     defaults,
     [],
     command,
-    true,
+    "desktop",
     platform,
   );
   const availableOnClient = isAppCommandAvailableForClient(
     defaults,
     command,
-    isDesktop,
+    surface,
     platform,
   );
   const desktopOnly =
     commandBindings.length > 0 &&
-    commandBindings.every((binding) => binding.desktopOnly);
+    commandBindings.every(
+      (binding) =>
+        binding.desktopOnly || binding.when.none.includes("webSurface"),
+    );
   const conflicts = customized
-    ? getShortcutConflicts(defaults, overrides, command, isDesktop, platform)
+    ? getShortcutConflicts(defaults, overrides, command, surface, platform)
     : [];
 
   return {
@@ -481,7 +485,7 @@ export function KeyboardSettingsSection() {
     isPending: isKeyboardSettingsPending,
     mutate: mutateKeyboardSettings,
   } = useUpdateKeyboardSettings();
-  const isDesktop = getBbDesktopInfo() !== null;
+  const surface = keyboardSurface();
   const platform = browserPlatform();
   const generalSettings =
     systemConfig.data?.generalSettings ?? defaultAppSettings;
@@ -550,7 +554,7 @@ export function KeyboardSettingsSection() {
                   labels,
                   defaultConflicts: defaultConflicts.get(command) ?? [],
                   defaults,
-                  isDesktop,
+                  surface,
                   overrides,
                   platform,
                 }),
@@ -562,7 +566,7 @@ export function KeyboardSettingsSection() {
       commandGroups,
       defaultConflicts,
       defaults,
-      isDesktop,
+      surface,
       labels,
       overrides,
       platform,
@@ -610,7 +614,7 @@ export function KeyboardSettingsSection() {
 
   const latestSettingsRef = useRef({
     defaults,
-    isDesktop,
+    surface,
     overrides,
     platform,
     serverOverridesKey,
@@ -618,12 +622,12 @@ export function KeyboardSettingsSection() {
   useLayoutEffect(() => {
     latestSettingsRef.current = {
       defaults,
-      isDesktop,
+      surface,
       overrides,
       platform,
       serverOverridesKey,
     };
-  }, [defaults, isDesktop, overrides, platform, serverOverridesKey]);
+  }, [defaults, surface, overrides, platform, serverOverridesKey]);
 
   const applyOverrides = useCallback(
     (
@@ -658,7 +662,7 @@ export function KeyboardSettingsSection() {
         current.defaults,
         next,
         command,
-        current.isDesktop,
+        current.surface,
         current.platform,
       );
       if (shortcut !== null && conflicts.length > 0 && !replace) {
