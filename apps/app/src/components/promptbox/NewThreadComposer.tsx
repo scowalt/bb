@@ -54,7 +54,10 @@ import type {
   SystemExecutionOptionsModelLoadError,
   RecordTelemetryEventRequest,
 } from "@bb/server-contract";
-import type { ProjectSelectorCreateProjectConfig } from "@/components/pickers/ProjectSelector";
+import type {
+  ProjectSelectorCreateProjectConfig,
+  ProjectSelectorOpenRequest,
+} from "@/components/pickers/ProjectSelector";
 import {
   encodeReuseValue,
   encodeProviderValue,
@@ -227,6 +230,7 @@ interface NewThreadComposerPromptOptions {
   pluginComposerHost?: PluginComposerHost;
   textEffects?: NewThreadPromptBoxProps["textEffects"];
   allowNoProject?: boolean;
+  projectOpenRequest?: ProjectSelectorOpenRequest;
   createProject?: ProjectSelectorCreateProjectConfig;
   onRequestMachineSetup?: (host: Host) => void;
   locks?: NewThreadComposerLocks;
@@ -2380,6 +2384,7 @@ export function NewThreadComposer({
                 }
               : {}),
             createProject: options.createProject,
+            openRequest: options.projectOpenRequest,
             isLoading: !sidebarNavigationSettled,
             disabled:
               locks.project ||

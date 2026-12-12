@@ -56,6 +56,7 @@ import { PermissionModePicker } from "@/components/pickers/PermissionModePicker"
 import {
   ProjectSelector,
   type ProjectSelectorCreateProjectConfig,
+  type ProjectSelectorOpenRequest,
   type ProjectSelectorOption,
 } from "@/components/pickers/ProjectSelector";
 import {
@@ -108,6 +109,7 @@ export interface NewThreadProjectConfig {
   noProjectLabel?: string;
   noProjectIcon?: string;
   createProject?: ProjectSelectorCreateProjectConfig;
+  openRequest?: ProjectSelectorOpenRequest;
   disabled?: boolean;
   isLoading?: boolean;
   showChevronWhenDisabled?: boolean;
@@ -185,6 +187,9 @@ export const NewThreadPromptBoxUI = memo(function NewThreadPromptBoxUI({
     promptBoxRef.current?.focusEnd();
     return promptBoxRef.current !== null;
   }, []);
+  const focusAfterProjectMenu = useCallback(() => {
+    promptBoxRef.current?.focusEnd({ allowCoarsePointer: true });
+  }, []);
   const voice = usePromptVoice(
     promptBoxRef,
     pluginComposerHost
@@ -233,6 +238,7 @@ export const NewThreadPromptBoxUI = memo(function NewThreadPromptBoxUI({
           voice={voice}
           onComposerLayoutChange={setComposerLayout}
           onFocusCommand={controller.focus}
+          onProjectMenuCloseFocus={focusAfterProjectMenu}
         />
       }
     />
@@ -247,6 +253,7 @@ interface DefaultNewThreadComposerProps extends Omit<
   voice: ReturnType<typeof usePromptVoice>;
   onComposerLayoutChange: (layout: ComposerView["layout"]) => void;
   onFocusCommand: () => void;
+  onProjectMenuCloseFocus: () => void;
 }
 
 const DefaultNewThreadComposer = memo(function DefaultNewThreadComposer({
@@ -271,6 +278,7 @@ const DefaultNewThreadComposer = memo(function DefaultNewThreadComposer({
   voice,
   onComposerLayoutChange,
   onFocusCommand,
+  onProjectMenuCloseFocus,
 }: DefaultNewThreadComposerProps) {
   const isProjectlessPrompt = project?.value === null;
   const placeholder =
@@ -341,6 +349,8 @@ const DefaultNewThreadComposer = memo(function DefaultNewThreadComposer({
               noProjectLabel={project.noProjectLabel}
               noProjectIcon={project.noProjectIcon}
               createProject={project.createProject}
+              openRequest={project.openRequest}
+              onCloseFocus={onProjectMenuCloseFocus}
               disabled={project.disabled}
               isLoading={project.isLoading}
               showChevronWhenDisabled={project.showChevronWhenDisabled}
