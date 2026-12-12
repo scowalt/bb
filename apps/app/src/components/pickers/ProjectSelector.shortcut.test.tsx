@@ -53,10 +53,12 @@ vi.mock("@/hooks/queries/system-queries", () => ({
 vi.mock("@/lib/bb-desktop", () => ({ getBbDesktopInfo: () => null }));
 vi.mock("@/lib/native-shell", () => ({ isInsideNativeShell: () => false }));
 
-const PROJECTS = ["alpha", "bravo"].map((name) => ({
-  id: `proj_${name}`,
-  name,
-}));
+const PROJECTS = ["alpha", "bravo", "charlie", "delta", "echo", "foxtrot"].map(
+  (name) => ({
+    id: `proj_${name}`,
+    name,
+  }),
+);
 
 function PromptAvailable() {
   useAppCommandContext("promptAvailable", true);
@@ -152,5 +154,81 @@ describe("ProjectSelector keyboard shortcut", () => {
       altKey: true,
     });
     expect(isMenuOpen()).toBe(true);
+  });
+
+  describe("with the search box focused", () => {
+    const openAndFocusSearch = (prompt: HTMLElement) => {
+      fireEvent.keyDown(prompt, {
+        key: "p",
+        code: "KeyP",
+        ctrlKey: true,
+        altKey: true,
+      });
+      expect(isMenuOpen()).toBe(true);
+      const search = screen.getByRole("combobox", {
+        name: "Search projects",
+      });
+      search.focus();
+      return search;
+    };
+    const highlightedItem = () =>
+      document.querySelector('[cmdk-item][aria-selected="true"]');
+
+    it("closes on a second Ctrl+Alt+P elsewhere", () => {
+      vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
+      const search = openAndFocusSearch(renderComposer());
+
+      act(() => {
+        fireEvent.keyDown(search, {
+          key: "p",
+          code: "KeyP",
+          ctrlKey: true,
+          altKey: true,
+        });
+      });
+
+      expect(isMenuOpen()).toBe(false);
+    });
+
+    it("keeps Ctrl+P as the list's previous-item key elsewhere", () => {
+      vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
+      const search = openAndFocusSearch(renderComposer());
+      fireEvent.keyDown(search, { key: "n", code: "KeyN", ctrlKey: true });
+      fireEvent.keyDown(search, { key: "n", code: "KeyN", ctrlKey: true });
+      const afterNext = highlightedItem()?.textContent;
+
+      fireEvent.keyDown(search, { key: "p", code: "KeyP", ctrlKey: true });
+
+      expect(isMenuOpen()).toBe(true);
+      expect(afterNext).toBeTruthy();
+      expect(highlightedItem()?.textContent).not.toBe(afterNext);
+    });
+
+    it("closes on Option+Command+P on macOS", () => {
+      vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
+      const prompt = renderComposer();
+      fireEvent.keyDown(prompt, {
+        key: "π",
+        code: "KeyP",
+        metaKey: true,
+        altKey: true,
+      });
+      expect(isMenuOpen()).toBe(true);
+      const search = screen.getByRole("combobox", {
+        name: "Search projects",
+      });
+      search.focus();
+
+      act(() => {
+        fireEvent.keyDown(search, {
+          key: "π",
+          code: "KeyP",
+          metaKey: true,
+          altKey: true,
+        });
+      });
+
+      expect(isMenuOpen()).toBe(false);
+    });
   });
 });
