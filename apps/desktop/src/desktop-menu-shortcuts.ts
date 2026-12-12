@@ -86,7 +86,10 @@ function acceleratorForCommand(
     const binding = keybindings[index];
     if (
       binding?.command === command &&
-      isAppKeybindingAvailableForClient(binding, { isDesktop: true, platform })
+      isAppKeybindingAvailableForClient(binding, {
+        surface: "desktop",
+        platform,
+      })
     ) {
       return formatElectronAccelerator(binding.shortcut);
     }
