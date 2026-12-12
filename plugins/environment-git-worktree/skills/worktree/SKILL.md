@@ -1,9 +1,32 @@
 ---
 name: worktree
-description: "Manages warm worktrees, which let new worktree threads start without waiting. Use when they start slowly, or when a thread needs copies of several repositories."
+description: "Turns git worktrees on or off per project and manages warm worktrees, which let new worktree threads start without waiting. Use when a project should run in its checkout, when worktree threads start slowly, or when a thread needs copies of several repositories."
 ---
 
-# Warm worktrees
+# Worktrees
+
+## Disable or enable worktrees per project
+
+Turn git worktrees off for projects that should always run in their project
+checkout instead of spawning git worktrees:
+
+```sh
+bb worktree disable <project-id> [--json]
+bb worktree enable <project-id> [--json]
+bb worktree disabled [--json]
+```
+
+Resolve `<project-id>` with `bb project list` (`proj_personal` does not use
+worktrees and is rejected). When a project has worktrees disabled, new threads,
+sub-threads, and defaults use `project-checkout`, explicit `git-worktree`
+requests are refused, and any warm worktree pool for that project is cleared and
+its idle warm worktrees are removed.
+
+With `--json`, `disabled` returns `{"disabled":[{"projectId","projectName"}]}`,
+and `disable`/`enable` return
+`{"projectId","projectName","worktreesEnabled","disabled":[...]}`.
+
+## Warm worktrees
 
 ```sh
 bb worktree pool status [--json]
@@ -19,7 +42,7 @@ Turn a pool on only when the user asks. Each warm worktree runs the project's
 `.bb-env-setup.sh` in the background, and is replaced every eight hours or when
 the default branch is rewritten.
 
-## Set the size
+### Set the size
 
 `size` is 0 to 4 per checkout. `0` turns the pool off and deletes its idle
 worktrees.
@@ -31,7 +54,7 @@ worktrees.
 In the JSON, `size` is what applies and `hostSize` is the machine's own count,
 or `null` when it follows the project.
 
-## When a thread gets one
+### When a thread gets one
 
 Only a new worktree thread on the default base does. bb checks the remote's
 current base first. If the warm worktree is behind, bb fast-forwards it and runs
@@ -42,7 +65,7 @@ fresh worktree. When the remote can't be reached, bb uses the last fetched base.
 A failed warm worktree is deleted, and the pool waits ten minutes before
 refilling.
 
-## Threads that branch several repositories
+### Threads that branch several repositories
 
 A worktree thread can also branch the project's other git folders
 (`bb project folder list <project-id>`):
@@ -68,7 +91,7 @@ several, pass `--host` and use that machine's paths from
 At handoff, a folder that is behind is fast-forwarded and set up again, then the
 main worktree is. Folders that didn't move are not set up again.
 
-## Ownership
+### Ownership
 
 Warm worktrees are environments held by the Worktree plugin. List them with
 `bb environment list --held-by plugin:environment-git-worktree`. A thread can't
