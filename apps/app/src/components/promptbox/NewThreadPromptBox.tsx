@@ -56,6 +56,7 @@ import { PermissionModePicker } from "@/components/pickers/PermissionModePicker"
 import {
   ProjectSelector,
   type ProjectSelectorCreateProjectConfig,
+  type ProjectSelectorOpenRequest,
   type ProjectSelectorOption,
 } from "@/components/pickers/ProjectSelector";
 import {
@@ -108,6 +109,7 @@ export interface NewThreadProjectConfig {
   noProjectLabel?: string;
   noProjectIcon?: string;
   createProject?: ProjectSelectorCreateProjectConfig;
+  openRequest?: ProjectSelectorOpenRequest;
   disabled?: boolean;
   isLoading?: boolean;
   showChevronWhenDisabled?: boolean;
@@ -341,6 +343,8 @@ const DefaultNewThreadComposer = memo(function DefaultNewThreadComposer({
               noProjectLabel={project.noProjectLabel}
               noProjectIcon={project.noProjectIcon}
               createProject={project.createProject}
+              openRequest={project.openRequest}
+              onCloseFocus={onFocusCommand}
               disabled={project.disabled}
               isLoading={project.isLoading}
               showChevronWhenDisabled={project.showChevronWhenDisabled}
