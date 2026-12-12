@@ -796,3 +796,266 @@ describe("default branch label routing", () => {
     },
   );
 });
+
+describe("per-project worktree opt-out", () => {
+  const OTHER_PROJECT: Project = {
+    id: "project-2",
+    kind: "standard",
+    name: "docs",
+    gitRemoteUrl: null,
+    createdAt: 1,
+    updatedAt: 1,
+  };
+
+  function projectsSdk(
+    projects: readonly Project[] = [PROJECT, OTHER_PROJECT],
+  ): FakeSdkOverrides {
+    return {
+      projects: {
+        list: () =>
+          projects.map((project) => ({
+            ...project,
+            sources: [],
+          })),
+        get: ({ projectId }) => {
+          if (projectId === "proj_personal") {
+            return {
+              id: "proj_personal",
+              kind: "personal",
+              name: "Personal",
+              gitRemoteUrl: null,
+              createdAt: 1,
+              updatedAt: 1,
+              sources: [],
+            };
+          }
+          const found = projects.find((project) => project.id === projectId);
+          if (found === undefined) {
+            const error = new Error(`Project ${projectId} not found`);
+            Object.assign(error, { status: 404 });
+            throw error;
+          }
+          return { ...found, sources: [] };
+        },
+      },
+      environments: {
+        list: () => [],
+      },
+      hosts: {
+        list: () => [],
+      },
+    };
+  }
+
+  it("reports unavailable and refuses validation while disabled, then restores availability on re-enable", async () => {
+    const fixture = await setup(undefined, projectsSdk());
+    const availabilityContext = {
+      project: PROJECT,
+      host: PROVISION_HOST,
+      projectCheckout: { path: SOURCE_PATH },
+      gitRemote: null,
+    };
+
+    expect(await fixture.provider.availability?.(availabilityContext)).toEqual({
+      status: "available",
+    });
+    expect(await fixture.provider.validate?.(fixture.context)).toEqual({
+      action: "accept",
+    });
+    expect(fixture.harness.recheckCount).toBe(0);
+
+    const disabledStatus = await fixture.harness.callRpc(
+      "setProjectWorktreesEnabled",
+      { projectId: PROJECT_ID, enabled: false },
+    );
+    expect(disabledStatus).toEqual({
+      projects: [
+        { projectId: PROJECT_ID, projectName: "bb", worktreesEnabled: false },
+        { projectId: "project-2", projectName: "docs", worktreesEnabled: true },
+      ],
+    });
+    expect(fixture.harness.recheckCount).toBe(1);
+    expect(
+      fixture.harness.realtimeSignals.some(
+        (signal) => signal.channel === "disabled-projects-changed",
+      ),
+    ).toBe(true);
+    expect(await fixture.provider.availability?.(availabilityContext)).toEqual({
+      status: "unavailable",
+      message: "Worktrees are disabled for bb.",
+    });
+    expect(
+      await fixture.provider.availability?.({
+        ...availabilityContext,
+        project: OTHER_PROJECT,
+      }),
+    ).toEqual({ status: "available" });
+    expect(await fixture.provider.validate?.(fixture.context)).toEqual({
+      action: "refuse",
+      message: "Worktrees are disabled for bb.",
+    });
+
+    const reenabledStatus = await fixture.harness.callRpc(
+      "setProjectWorktreesEnabled",
+      { projectId: PROJECT_ID, enabled: true },
+    );
+    expect(reenabledStatus).toEqual({
+      projects: [
+        { projectId: PROJECT_ID, projectName: "bb", worktreesEnabled: true },
+        { projectId: "project-2", projectName: "docs", worktreesEnabled: true },
+      ],
+    });
+    expect(fixture.harness.recheckCount).toBe(2);
+    expect(await fixture.provider.availability?.(availabilityContext)).toEqual({
+      status: "available",
+    });
+    expect(await fixture.provider.validate?.(fixture.context)).toEqual({
+      action: "accept",
+    });
+
+    await fixture.harness.lifecycle.dispose();
+  });
+
+  it("supports bb worktree disable, enable, and disabled in text and JSON modes", async () => {
+    const fixture = await setup(undefined, projectsSdk());
+
+    const initialText = await fixture.harness.runCli(["disabled"]);
+    expect(initialText).toEqual({
+      exitCode: 0,
+      stdout: "Worktrees are enabled for all projects.",
+      stderr: "",
+    });
+    const initialJson = await fixture.harness.runCli(["disabled", "--json"]);
+    expect(initialJson.exitCode).toBe(0);
+    expect(JSON.parse(initialJson.stdout)).toEqual({ disabled: [] });
+
+    const disabledText = await fixture.harness.runCli(["disable", PROJECT_ID]);
+    expect(disabledText).toEqual({
+      exitCode: 0,
+      stdout:
+        "Disabled git worktrees for bb (project-1). New threads will use the project checkout.",
+      stderr: "",
+    });
+
+    const disabledJson = await fixture.harness.runCli([
+      "disable",
+      "project-2",
+      "--json",
+    ]);
+    expect(disabledJson.exitCode).toBe(0);
+    expect(JSON.parse(disabledJson.stdout)).toEqual({
+      projectId: "project-2",
+      projectName: "docs",
+      worktreesEnabled: false,
+      disabled: [
+        { projectId: PROJECT_ID, projectName: "bb" },
+        { projectId: "project-2", projectName: "docs" },
+      ],
+    });
+
+    const listedText = await fixture.harness.runCli(["disabled"]);
+    expect(listedText).toEqual({
+      exitCode: 0,
+      stdout: "bb (project-1)\ndocs (project-2)",
+      stderr: "",
+    });
+    const listedJson = await fixture.harness.runCli(["disabled", "--json"]);
+    expect(listedJson.exitCode).toBe(0);
+    expect(JSON.parse(listedJson.stdout)).toEqual({
+      disabled: [
+        { projectId: PROJECT_ID, projectName: "bb" },
+        { projectId: "project-2", projectName: "docs" },
+      ],
+    });
+
+    const enabledText = await fixture.harness.runCli(["enable", PROJECT_ID]);
+    expect(enabledText).toEqual({
+      exitCode: 0,
+      stdout: "Enabled git worktrees for bb (project-1).",
+      stderr: "",
+    });
+    const enabledJson = await fixture.harness.runCli([
+      "enable",
+      "project-2",
+      "--json",
+    ]);
+    expect(enabledJson.exitCode).toBe(0);
+    expect(JSON.parse(enabledJson.stdout)).toEqual({
+      projectId: "project-2",
+      projectName: "docs",
+      worktreesEnabled: true,
+      disabled: [],
+    });
+
+    await fixture.harness.lifecycle.dispose();
+  });
+
+  it("refuses unknown project IDs and proj_personal in CLI and RPC", async () => {
+    const fixture = await setup(undefined, projectsSdk());
+
+    const personalCli = await fixture.harness.runCli([
+      "disable",
+      "proj_personal",
+    ]);
+    expect(personalCli.exitCode).toBe(1);
+    expect(personalCli.stderr).toContain("Personal does not use git worktrees");
+
+    const missingCli = await fixture.harness.runCli([
+      "disable",
+      "proj_missing",
+    ]);
+    expect(missingCli.exitCode).toBe(1);
+    expect(missingCli.stderr).toContain("proj_missing");
+
+    await expect(
+      fixture.harness.callRpc("setProjectWorktreesEnabled", {
+        projectId: "proj_personal",
+        enabled: false,
+      }),
+    ).rejects.toThrow("Personal does not use git worktrees");
+
+    await expect(
+      fixture.harness.callRpc("setProjectWorktreesEnabled", {
+        projectId: "proj_missing",
+        enabled: false,
+      }),
+    ).rejects.toThrow("proj_missing");
+
+    await fixture.harness.lifecycle.dispose();
+  });
+
+  it("persists disabled projects deduplicated and sorted in KV across plugin restarts", async () => {
+    const { bb, harness } = createFakePluginHost({
+      sdk: projectsSdk(),
+    });
+    await bb.storage.kv.set("disabled-projects", [
+      "project-2",
+      PROJECT_ID,
+      "project-2",
+    ]);
+    await plugin(bb);
+
+    const status = await harness.callRpc("projectWorktreeSettings", {});
+    expect(status).toEqual({
+      projects: [
+        { projectId: PROJECT_ID, projectName: "bb", worktreesEnabled: false },
+        {
+          projectId: "project-2",
+          projectName: "docs",
+          worktreesEnabled: false,
+        },
+      ],
+    });
+
+    await harness.callRpc("setProjectWorktreesEnabled", {
+      projectId: PROJECT_ID,
+      enabled: false,
+    });
+    expect(await bb.storage.kv.get("disabled-projects")).toEqual([
+      PROJECT_ID,
+      "project-2",
+    ]);
+
+    await harness.lifecycle.dispose();
+  });
+});

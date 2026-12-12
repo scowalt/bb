@@ -1185,4 +1185,66 @@ describe("warm worktree reconcile", () => {
     ).rejects.toThrow("has no checkout on machine host_other");
     await fixture.harness.lifecycle.dispose();
   });
+
+  it("clears the project's warm pool and idle members when worktrees are disabled, and refuses re-enabling the pool while disabled", async () => {
+    const fixture = await setup({ members: [READY], size: 2 });
+    await fixture.resizeHost(HOST_ID, 1);
+    expect(await fixture.bb.storage.kv.get("warm-pools")).toEqual([
+      {
+        projectId: PROJECT_ID,
+        size: 2,
+        hosts: { [HOST_ID]: 1 },
+        folders: {},
+      },
+    ]);
+
+    await fixture.harness.callRpc("setProjectWorktreesEnabled", {
+      projectId: PROJECT_ID,
+      enabled: false,
+    });
+
+    expect(await fixture.bb.storage.kv.get("warm-pools")).toEqual([]);
+    await expect.poll(() => fixture.deleted).toEqual([READY.id]);
+    const poolStatus = warmPoolStatusSchema.parse(
+      await fixture.harness.callRpc("warmPoolStatus", {}),
+    );
+    expect(poolStatus.pools[0]?.size).toBe(0);
+    expect(poolStatus.pools[0]?.checkouts[0]).toMatchObject({
+      size: 0,
+      hostSize: null,
+    });
+
+    await expect(
+      fixture.harness.callRpc("setWarmPoolSize", {
+        projectId: PROJECT_ID,
+        size: 1,
+      }),
+    ).rejects.toThrow(
+      "Worktrees are disabled for this project; enable worktrees before setting a warm pool.",
+    );
+    await expect(
+      fixture.harness.callRpc("setWarmPoolHostSize", {
+        projectId: PROJECT_ID,
+        hostId: HOST_ID,
+        size: 1,
+      }),
+    ).rejects.toThrow(
+      "Worktrees are disabled for this project; enable worktrees before setting a warm pool.",
+    );
+    expect(fixture.created).toHaveLength(0);
+
+    await fixture.harness.callRpc("setProjectWorktreesEnabled", {
+      projectId: PROJECT_ID,
+      enabled: true,
+    });
+    const restored = warmPoolStatusSchema.parse(
+      await fixture.harness.callRpc("setWarmPoolSize", {
+        projectId: PROJECT_ID,
+        size: 1,
+      }),
+    );
+    expect(restored.pools[0]?.size).toBe(1);
+    await expect.poll(() => fixture.created.length).toBe(1);
+    await fixture.harness.lifecycle.dispose();
+  });
 });
