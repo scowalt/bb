@@ -42,7 +42,7 @@ describe("plugin command keybindings", () => {
     const result = resolvePluginCommandDefaults(
       defaults,
       [],
-      false,
+      "web",
       "Linux",
       new Set<KeyboardCommandId>(["plugin:bb--git/toggle-diff"]),
     );
@@ -62,7 +62,13 @@ describe("plugin command keybindings", () => {
       binding("plugin:second/open"),
     ];
     for (const ordered of [defaults, [...defaults].reverse()]) {
-      const result = resolvePluginCommandDefaults(ordered, [], false, "Linux", NO_BUNDLED);
+      const result = resolvePluginCommandDefaults(
+        ordered,
+        [],
+        "web",
+        "Linux",
+        NO_BUNDLED,
+      );
       expect(applyAppKeybindingOverrides(result.defaults, [])).toEqual([]);
       expect(result.conflicts.get("plugin:first/open")).toEqual([
         "plugin:second/open",
@@ -86,7 +92,7 @@ describe("plugin command keybindings", () => {
         binding("plugin:launcher/open"),
       ],
       [],
-      false,
+      "web",
       "Linux",
       NO_BUNDLED,
     );
@@ -110,7 +116,7 @@ describe("plugin command keybindings", () => {
         pageScoped("plugin:board/add-card"),
       ],
       [],
-      false,
+      "web",
       "Linux",
       NO_BUNDLED,
     );
@@ -128,14 +134,14 @@ describe("plugin command keybindings", () => {
     const mac = resolvePluginCommandDefaults(
       defaults,
       [],
-      false,
+      "web",
       "MacIntel",
       NO_BUNDLED,
     );
     expect(mac.defaults[1]?.shortcut).toBeNull();
     expect(mac.defaults[0]?.shortcut).not.toBeNull();
     expect(
-      resolvePluginCommandDefaults(defaults, [], false, "Linux", NO_BUNDLED)
+      resolvePluginCommandDefaults(defaults, [], "web", "Linux", NO_BUNDLED)
         .conflicts.size,
     ).toBe(0);
     expect(
@@ -152,7 +158,7 @@ describe("plugin command keybindings", () => {
     const result = resolvePluginCommandDefaults(
       defaults,
       overrides,
-      false,
+      "web",
       "Linux",
       NO_BUNDLED,
     );
@@ -181,7 +187,7 @@ describe("plugin command keybindings", () => {
       resolvePluginCommandDefaults(
         defaults,
         [{ command: "thread.new", shortcut: null }],
-        false,
+        "web",
         "Linux",
         NO_BUNDLED,
       ).defaults[1]?.shortcut,

@@ -4,7 +4,9 @@ import type {
   AppKeybinding,
   AppShortcut,
 } from "@bb/domain";
-import { isMacKeyboardPlatform } from "@bb/domain";
+import { isMacKeyboardPlatform, type KeyboardSurface } from "@bb/domain";
+import { getBbDesktopInfo } from "@/lib/bb-desktop";
+import { isInsideNativeShell } from "@/lib/native-shell";
 
 export interface AppShortcutPresentation {
   ariaKeyshortcuts: string;
@@ -13,6 +15,11 @@ export interface AppShortcutPresentation {
 
 export function browserPlatform(): string {
   return typeof navigator === "undefined" ? "" : navigator.platform;
+}
+
+export function keyboardSurface(): KeyboardSurface {
+  if (getBbDesktopInfo() !== null) return "desktop";
+  return isInsideNativeShell() ? "mobile" : "web";
 }
 
 export function isEditableKeyboardTarget(target: EventTarget | null): boolean {
