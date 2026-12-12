@@ -31,6 +31,11 @@ vi.mock("@/components/commands/AppCommandProvider", () => ({
   ) => {
     if (enabled) commandHandlers.set(command, handler);
   },
+  useAppCommandRunner: () => ({
+    dispatch: () => false,
+    getShortcutCommand: () => null,
+    isCommandAvailable: () => false,
+  }),
   useAppCommandShortcut: () => ({
     label: "⌘⌥P",
     ariaKeyshortcuts: "Meta+Alt+P",
