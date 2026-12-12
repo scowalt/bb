@@ -104,4 +104,29 @@ describe("openNewThread", () => {
     expect(shouldStartComposingFromLocationState(state)).toBe(true);
     expect(hasSingleUseRootComposeTargetState(state)).toBe(true);
   });
+
+  it("carries a project-menu request in the route state", () => {
+    const { navigate } = open(null, { focusPrompt: true, pickProject: true });
+    expect(navigate).toHaveBeenCalledWith("/", {
+      state: { focusPrompt: true, pickProject: true },
+    });
+  });
+
+  it("does not request the project menu unless asked", () => {
+    const { navigate } = open(null, { focusPrompt: true });
+    expect(navigate).toHaveBeenCalledWith("/", {
+      state: { focusPrompt: true },
+    });
+  });
+
+  it("drops the project-menu request on a compact viewport", () => {
+    const { navigate } = open(null, {
+      focusPrompt: true,
+      pickProject: true,
+      isCompact: true,
+    });
+    expect(navigate).toHaveBeenCalledWith("/", {
+      state: { focusPrompt: true },
+    });
+  });
 });

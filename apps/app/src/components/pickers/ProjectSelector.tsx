@@ -350,23 +350,27 @@ export function ProjectSelector({
   useEffect(() => {
     if (
       openRequest === undefined ||
-      handledOpenRequestRef.current === openRequest
-    )
+      handledOpenRequestRef.current === openRequest ||
+      (isLoading && !disabledProp)
+    ) {
       return;
-    if (isLoading && !disabledProp) return;
-    handledOpenRequestRef.current = openRequest;
-    if (!disabledProp) {
-      openedWithoutPointerRef.current = true;
-      focusSearchOnOpenRef.current = true;
-      holdFocusUntilUsedRef.current = true;
-      keyboardNavigationRef.current = true;
-      closedByOutsideInteractionRef.current = false;
-      setNow(Date.now());
-      setSearchQuery("");
-      setHighlightedValue(currentRowValue);
-      setOpen(true);
     }
-    openRequest.onHandled();
+    const frame = window.requestAnimationFrame(() => {
+      handledOpenRequestRef.current = openRequest;
+      if (!disabledProp) {
+        openedWithoutPointerRef.current = true;
+        focusSearchOnOpenRef.current = true;
+        holdFocusUntilUsedRef.current = true;
+        keyboardNavigationRef.current = true;
+        closedByOutsideInteractionRef.current = false;
+        setNow(Date.now());
+        setSearchQuery("");
+        setHighlightedValue(currentRowValue);
+        setOpen(true);
+      }
+      openRequest.onHandled();
+    });
+    return () => window.cancelAnimationFrame(frame);
   }, [currentRowValue, disabledProp, isLoading, openRequest]);
   useEffect(() => {
     if (!open || !focusSearchOnOpenRef.current) return;

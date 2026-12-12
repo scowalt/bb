@@ -7,7 +7,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppLayout } from "./AppLayout";
 
@@ -15,6 +15,16 @@ import { createQueryClientTestHarness } from "@/test/queryClientTestHarness";
 
 function render(ui: ReactNode) {
   return renderReact(ui, { wrapper: createQueryClientTestHarness().wrapper });
+}
+
+const locations = vi.hoisted(
+  () => [] as { pathname: string; state: unknown }[],
+);
+
+function LocationProbe() {
+  const { pathname, state } = useLocation();
+  locations.push({ pathname, state });
+  return null;
 }
 
 const ROOT_COMPOSE_PROJECT_ID_STORAGE_KEY = "bb.root-compose.project-id";
@@ -183,6 +193,7 @@ describe("AppLayout root compose project preference", () => {
   beforeEach(() => {
     window.localStorage.clear();
     commandHandlers.clear();
+    locations.length = 0;
     mockUseThread.mockReturnValue({
       data: {
         id: "thr_opened",
@@ -258,5 +269,28 @@ describe("AppLayout root compose project preference", () => {
     expect(
       window.localStorage.getItem(ROOT_COMPOSE_PROJECT_ID_STORAGE_KEY),
     ).toBe("proj_last_run");
+  });
+
+  it("opens the new-thread screen with its project menu requested", async () => {
+    render(
+      <MemoryRouter
+        initialEntries={["/projects/proj_opened/threads/thr_opened"]}
+      >
+        <AppLayout>
+          <LocationProbe />
+        </AppLayout>
+      </MemoryRouter>,
+    );
+
+    act(() => {
+      expect(commandHandlers.get("thread.new")?.()).toBe(true);
+    });
+
+    await waitFor(() => {
+      expect(locations.at(-1)).toEqual({
+        pathname: "/",
+        state: { focusPrompt: true, pickProject: true },
+      });
+    });
   });
 });
