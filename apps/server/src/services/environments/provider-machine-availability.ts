@@ -70,10 +70,11 @@ function peekMachineAvailability(
   const sessionId = args.connected
     ? deps.hub.getDaemonSessionIdForHost(args.hostId)
     : null;
+  const hostConnected = sessionId !== null && sessionId !== undefined;
   const entries = entriesFor(record);
   const key = JSON.stringify([args.projectId, args.hostId]);
   const entry = entries.get(key);
-  if (sessionId === null || sessionId === undefined) {
+  if (!hostConnected && record.provider.availability === null) {
     return entry?.availability ?? null;
   }
   const fresh =
@@ -88,8 +89,15 @@ function peekMachineAvailability(
     checkedAt: entry?.checkedAt ?? 0,
     pending: null,
   };
-  next.pending = probeMachineAvailability(deps, record, args)
+  next.pending = probeMachineAvailability(deps, record, {
+    projectId: args.projectId,
+    hostId: args.hostId,
+    hostConnected,
+  })
     .then((availability) => {
+      if (availability === null) {
+        return;
+      }
       const changed =
         JSON.stringify(next.availability) !== JSON.stringify(availability);
       next.availability = availability;
@@ -124,8 +132,8 @@ function entriesFor(
 async function probeMachineAvailability(
   deps: WorkSessionDeps,
   record: PluginEnvironmentProviderRecord,
-  args: { projectId: string; hostId: string },
-): Promise<Availability> {
+  args: { projectId: string; hostId: string; hostConnected: boolean },
+): Promise<Availability | null> {
   const project = requirePublicProject(deps.db, args.projectId);
   const host = getNonDestroyedHostWithStatus(deps, args.hostId);
   if (host === null) {
@@ -136,6 +144,30 @@ async function probeMachineAvailability(
     source !== null && isLocalPathProjectSource(source)
       ? { path: source.path }
       : null;
+  let pluginAvailability: Availability = { status: "available" };
+  if (record.provider.availability !== null) {
+    const resolution = await resolvePluginEnvironmentProviderAvailability(
+      record,
+      {
+        project,
+        host,
+        projectCheckout,
+        gitRemote: project.gitRemoteUrl,
+      },
+    );
+    if (!resolution.ok) {
+      return args.hostConnected
+        ? { status: "unavailable", message: resolution.message }
+        : null;
+    }
+    if (resolution.availability.status !== "available") {
+      return resolution.availability;
+    }
+    pluginAvailability = resolution.availability;
+  }
+  if (!args.hostConnected) {
+    return null;
+  }
   if (record.provider.requires.gitCheckout && projectCheckout !== null) {
     const checkout = await resolveGitCheckoutAvailability(deps, {
       hostId: host.id,
@@ -143,17 +175,5 @@ async function probeMachineAvailability(
     });
     if (checkout.status !== "available") return checkout;
   }
-  const resolution = await resolvePluginEnvironmentProviderAvailability(
-    record,
-    {
-      project,
-      host,
-      projectCheckout,
-      gitRemote: project.gitRemoteUrl,
-    },
-  );
-  if (!resolution.ok) {
-    return { status: "unavailable", message: resolution.message };
-  }
-  return resolution.availability;
+  return pluginAvailability;
 }

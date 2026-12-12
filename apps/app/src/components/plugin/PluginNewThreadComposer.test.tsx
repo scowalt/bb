@@ -131,6 +131,7 @@ const mocks = vi.hoisted(() => ({
   extraProjects: [] as Array<Record<string, unknown>>,
   promptHistoryQueryOptions: [] as Array<{ enabled?: boolean } | undefined>,
   environmentProviders: [] as unknown[],
+  projectEnvironmentProviders: undefined as unknown[] | undefined,
   closeTerminal: vi.fn(() => Promise.resolve()),
   plugins: [] as unknown[],
   serverAccessReady: true,
@@ -214,8 +215,12 @@ vi.mock("@/components/promptbox/NewThreadPromptBox", () => ({
 }));
 
 vi.mock("@/hooks/queries/environment-provider-queries", () => ({
-  useSystemEnvironmentProviders: () => ({
-    providers: mocks.environmentProviders,
+  useSystemEnvironmentProviders: (args?: { projectId?: string }) => ({
+    providers:
+      args?.projectId !== undefined &&
+      mocks.projectEnvironmentProviders !== undefined
+        ? mocks.projectEnvironmentProviders
+        : mocks.environmentProviders,
   }),
 }));
 
@@ -819,6 +824,7 @@ describe("PluginNewThreadComposer seeding", () => {
       MANAGED_WORKTREE_SUGAR_PROVIDER,
       PERSONAL_WORKSPACE_PROVIDER,
     ];
+    mocks.projectEnvironmentProviders = undefined;
     resetPluginSlotStoreForTest();
     registerWorktreeInputsControl();
     registerCheckoutInputsControl();
@@ -1024,6 +1030,36 @@ describe("PluginNewThreadComposer seeding", () => {
       );
     },
   );
+
+  it("falls back to the project checkout when the remembered worktree is disabled for the project", async () => {
+    const disabled = {
+      status: "unavailable" as const,
+      message: "Worktrees are disabled for Project.",
+    };
+    mocks.projectEnvironmentProviders = [
+      CHECKOUT_PROVIDER,
+      {
+        ...MANAGED_WORKTREE_SUGAR_PROVIDER,
+        machineAvailability: { host_1: disabled, host_2: disabled },
+      },
+    ];
+    window.localStorage.setItem(
+      "bb.promptbox.environment-proj_1-1",
+      "provider:git-worktree",
+    );
+    getPromptDraftAccessor({ kind: "new-thread" }).setDraft({
+      text: "fix the flaky test",
+      mentions: [],
+      attachments: [],
+    });
+    render(newThreadElement("proj_1"));
+    await waitFor(() => {
+      expect(latestPromptBoxProps().modeConfig.environment.value).toBe(
+        "provider:project-checkout",
+      );
+      expect(latestPromptBoxProps().disabledReason).toBeUndefined();
+    });
+  });
 
   it("keeps a plugin composer's machine separate from the new-thread preference", async () => {
     window.localStorage.setItem("bb.promptbox.machine-proj_1-1", "host_2");
