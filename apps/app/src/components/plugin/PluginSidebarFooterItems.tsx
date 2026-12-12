@@ -126,7 +126,7 @@ export function usePluginSidebarFooterDisclosure() {
   useEffect(() => {
     if (activeItem === null) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (!isNonImeKey(event, "Escape")) return;
+      if (!isNonImeKey(event, "Escape") || event.defaultPrevented) return;
       event.preventDefault();
       dismiss();
     };
