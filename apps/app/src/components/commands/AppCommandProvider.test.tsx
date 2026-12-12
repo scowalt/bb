@@ -21,6 +21,7 @@ import {
 
 const testState = vi.hoisted(() => ({
   calls: [] as string[],
+  insideNativeShell: false,
   showKeyboardHints: true,
   keybindings: [
     {
@@ -139,7 +140,7 @@ const testState = vi.hoisted(() => ({
     },
     {
       command: "thread.jump.1" as const,
-      desktopOnly: true,
+      desktopOnly: false,
       shortcut: {
         key: "1",
         mod: true,
@@ -148,7 +149,7 @@ const testState = vi.hoisted(() => ({
         alt: false,
         shift: false,
       },
-      when: { all: ["mainSurface" as const], none: [] },
+      when: { all: ["mainSurface" as const], none: ["webSurface" as const] },
     },
     {
       command: "question.select.1" as const,
@@ -212,6 +213,10 @@ vi.mock("@/hooks/queries/system-queries", () => ({
 
 vi.mock("@/lib/bb-desktop", () => ({
   getBbDesktopInfo: () => null,
+}));
+
+vi.mock("@/lib/native-shell", () => ({
+  isInsideNativeShell: () => testState.insideNativeShell,
 }));
 
 interface HandlerProps {
@@ -297,6 +302,7 @@ afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
   testState.calls.length = 0;
+  testState.insideNativeShell = false;
   testState.showKeyboardHints = true;
 });
 
@@ -514,6 +520,29 @@ describe("AppCommandProvider", () => {
     });
     window.dispatchEvent(nativeTabShortcut);
     expect(nativeTabShortcut.defaultPrevented).toBe(false);
+  });
+
+  it("dispatches Cmd+number chat jumps in the iPad app, where no browser tab owns them", () => {
+    testState.insideNativeShell = true;
+    vi.spyOn(navigator, "platform", "get").mockReturnValue("iPad");
+    renderProvider(
+      <>
+        <ShortcutLabel command="thread.jump.1" />
+        <Handler command="thread.jump.1" name="thread" result={true} />
+      </>,
+    );
+
+    expect(screen.getByText("⌘ 1")).toBeDefined();
+    const event = new KeyboardEvent("keydown", {
+      bubbles: true,
+      cancelable: true,
+      code: "Digit1",
+      key: "1",
+      metaKey: true,
+    });
+    window.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(true);
+    expect(testState.calls).toEqual(["thread"]);
   });
 
   it.each([
