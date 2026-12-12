@@ -325,6 +325,11 @@ export const APP_COMMAND_GROUPS: readonly AppCommandGroup[] = [
         "Cycle reasoning effort backward",
         "Select the next lower supported reasoning effort, wrapping before the lowest.",
       ),
+      command(
+        "projectPicker.toggle",
+        "Toggle project picker",
+        "Open or close the focused composer's project picker.",
+      ),
     ],
   },
   {
