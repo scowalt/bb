@@ -1,9 +1,32 @@
 ---
 name: worktree
-description: "Inspect or change a project's warm worktree pool, which keeps set-up worktrees ready so new worktree threads on the default base start without waiting."
+description: "Enable or disable git worktrees per project, and inspect or change a project's warm worktree pool."
 ---
 
-# Warm worktrees
+# Worktrees
+
+## Disable or enable worktrees per project
+
+Turn git worktrees off for projects that should always run in their project
+checkout instead of spawning git worktrees:
+
+```sh
+bb worktree disable <project-id> [--json]
+bb worktree enable <project-id> [--json]
+bb worktree disabled [--json]
+```
+
+Resolve `<project-id>` with `bb project list` (`proj_personal` does not use
+worktrees and is rejected). When a project has worktrees disabled, new threads,
+sub-threads, and defaults use `project-checkout`, explicit `git-worktree`
+requests are refused, and any warm worktree pool for that project is cleared and
+its idle warm worktrees are removed.
+
+With `--json`, `disabled` returns `{"disabled":[{"projectId","projectName"}]}`,
+and `disable`/`enable` return
+`{"projectId","projectName","worktreesEnabled","disabled":[...]}`.
+
+## Warm worktrees
 
 Use `bb worktree pool status --json` to see which projects keep warm
 worktrees, how many are ready or preparing on each checkout, the default base
