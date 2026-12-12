@@ -2007,6 +2007,89 @@ describe("PluginNewThreadComposer seeding", () => {
     });
   });
 
+  describe("the project menu request after a New thread action", () => {
+    function renderRootCompose(state: Record<string, unknown> | undefined) {
+      window.localStorage.setItem("bb.root-compose.project-id", "proj_1");
+      const router = createMemoryRouter(
+        [{ path: "/", element: <PanedRootComposeView /> }],
+        { initialEntries: [{ pathname: "/", state }] },
+      );
+      render(
+        <Provider>
+          <RouterProvider router={router} />
+        </Provider>,
+      );
+      return router;
+    }
+
+    it("asks the project selector to open once, without focusing the prompt itself", async () => {
+      const router = renderRootCompose({
+        focusPrompt: true,
+        pickProject: true,
+      });
+
+      await waitFor(() => {
+        expect(latestPromptBoxProps().project.openRequest).toBeDefined();
+        expect(router.state.location.state).toBeNull();
+      });
+      const focusRequest = latestPromptBoxProps().focusRequest;
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      });
+      expect(latestPromptBoxProps().focusRequest).toBe(focusRequest);
+
+      act(() => latestPromptBoxProps().project.openRequest.onHandled());
+      expect(latestPromptBoxProps().project.openRequest).toBeUndefined();
+    });
+
+    it("keeps today's prompt focus and no menu for a plain focusPrompt navigation", async () => {
+      const router = renderRootCompose({ focusPrompt: true });
+
+      const initialFocusRequest = mocks.promptBoxProps[0].focusRequest;
+      await waitFor(() => {
+        expect(router.state.location.state).toBeNull();
+        expect(latestPromptBoxProps().focusRequest).not.toBe(
+          initialFocusRequest,
+        );
+      });
+      expect(
+        mocks.promptBoxProps.every(
+          (props) => props.project.openRequest === undefined,
+        ),
+      ).toBe(true);
+    });
+
+    it("does not request the menu for a seeded initial prompt", async () => {
+      const router = renderRootCompose({
+        focusPrompt: true,
+        initialPrompt: "Create a kanban plugin",
+      });
+
+      await waitFor(() => {
+        expect(promptBoxText()).toBe("Create a kanban plugin");
+        expect(router.state.location.state).toBeNull();
+      });
+      expect(
+        mocks.promptBoxProps.every(
+          (props) => props.project.openRequest === undefined,
+        ),
+      ).toBe(true);
+    });
+
+    it("does not request the menu when the app loads at the new-thread route", async () => {
+      renderRootCompose(undefined);
+
+      await waitFor(() => {
+        expect(screen.getByTestId("new-thread-prompt-box")).toBeTruthy();
+      });
+      expect(
+        mocks.promptBoxProps.every(
+          (props) => props.project.openRequest === undefined,
+        ),
+      ).toBe(true);
+    });
+  });
+
   it("reuses an environment when the plugin supplies both targets", async () => {
     mocks.projectThreads = [
       makeThreadListEntry({
