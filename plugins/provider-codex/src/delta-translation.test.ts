@@ -438,6 +438,7 @@ describe("codex item translation", () => {
             { type: "text", text: "hello", text_elements: [] },
             { type: "image", url: "https://example.com/image.png" },
             { type: "localImage", path: "/tmp/image.png" },
+            { type: "localAudio", path: "/tmp/memo.m4a" },
             { type: "skill", name: "repo-research", path: "/tmp/SKILL.md" },
           ],
         },
