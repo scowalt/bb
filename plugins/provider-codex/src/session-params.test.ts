@@ -949,7 +949,11 @@ describe("toCodexUserInput", () => {
   it("sends audio Codex can play as audio, keeping its path for the agent", () => {
     const input: PromptInput[] = [
       { type: "localFile", path: "/tmp/a/memo.M4A", name: "Memo.m4a" },
-      { type: "localFile", path: "/tmp/a/call", mimeType: "audio/webm" },
+      {
+        type: "localFile",
+        path: "/tmp/a/call",
+        mimeType: "audio/webm;codecs=opus",
+      },
       { type: "localFile", path: "/tmp/a/master.flac" },
       { type: "localFile", path: "/tmp/a/clip.webm", mimeType: "video/webm" },
     ];

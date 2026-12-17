@@ -598,7 +598,7 @@ function isCodexAudioFile(file: { path: string; mimeType?: string }): boolean {
   return (
     CODEX_PLAYABLE_AUDIO_EXTENSIONS.has(
       path.extname(file.path).toLowerCase(),
-    ) || file.mimeType === "audio/webm"
+    ) || file.mimeType?.split(";")[0]?.trim().toLowerCase() === "audio/webm"
   );
 }
 
