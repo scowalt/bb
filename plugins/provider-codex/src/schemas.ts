@@ -77,6 +77,12 @@ const codexUserInputSchema = z.discriminatedUnion("type", [
     .passthrough(),
   z
     .object({
+      type: z.literal("localAudio"),
+      path: z.string(),
+    })
+    .passthrough(),
+  z
+    .object({
       type: z.literal("skill"),
       name: z.string(),
       path: z.string(),
