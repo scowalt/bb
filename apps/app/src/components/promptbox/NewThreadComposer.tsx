@@ -294,6 +294,8 @@ export function submittedExecutionSources(args: {
   if (!args.automaticModel) {
     return resolveSubmittedExecutionSources(args.environment, {
       ...args.composerSources,
+      providerId: "explicit",
+      model: "explicit",
       ...args.seededSources,
     });
   }
