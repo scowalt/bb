@@ -1398,10 +1398,17 @@ describe("submittedExecutionSources", () => {
         submittedExecutionSources({
           environment: existingMachine,
           automaticModel: false,
-          composerSources: { ...composerSources, reasoningLevel: "client-preference" },
+          composerSources: {
+            ...composerSources,
+            reasoningLevel: "client-preference",
+          },
           seededSources: {},
         }),
-      ).toEqual({ providerId: "explicit", model: "explicit", reasoningLevel: "client-preference" });
+      ).toEqual({
+        providerId: "explicit",
+        model: "explicit",
+        reasoningLevel: "client-preference",
+      });
     }
   });
 
