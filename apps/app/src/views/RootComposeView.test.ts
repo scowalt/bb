@@ -1389,6 +1389,29 @@ describe("submittedExecutionSources", () => {
     ).toEqual({ providerId: "explicit", model: "explicit" });
   });
 
+  it("sends the provider and model the picker shows as explicit when Auto is off, even unchanged", () => {
+    for (const composerSources of [
+      { providerId: "client-preference", model: "client-preference" },
+      {},
+    ] as const) {
+      expect(
+        submittedExecutionSources({
+          environment: existingMachine,
+          automaticModel: false,
+          composerSources: {
+            ...composerSources,
+            reasoningLevel: "client-preference",
+          },
+          seededSources: {},
+        }),
+      ).toEqual({
+        providerId: "explicit",
+        model: "explicit",
+        reasoningLevel: "client-preference",
+      });
+    }
+  });
+
   it("sends an Auto composer's leaked explicit choice as a remembered default", () => {
     expect(
       submittedExecutionSources({
