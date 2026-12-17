@@ -945,4 +945,34 @@ describe("toCodexUserInput", () => {
       },
     ]);
   });
+
+  it("sends audio Codex can play as audio, keeping its path for the agent", () => {
+    const input: PromptInput[] = [
+      { type: "localFile", path: "/tmp/a/memo.M4A", name: "Memo.m4a" },
+      { type: "localFile", path: "/tmp/a/call", mimeType: "audio/webm" },
+      { type: "localFile", path: "/tmp/a/master.flac" },
+      { type: "localFile", path: "/tmp/a/clip.webm", mimeType: "video/webm" },
+    ];
+
+    expect(toCodexUserInput(input)).toEqual([
+      {
+        type: "text",
+        text: '[Attached file "Memo.m4a": /tmp/a/memo.M4A]',
+        text_elements: [],
+      },
+      { type: "localAudio", path: "/tmp/a/memo.M4A" },
+      { type: "text", text: "[Attached file: /tmp/a/call]", text_elements: [] },
+      { type: "localAudio", path: "/tmp/a/call" },
+      {
+        type: "text",
+        text: "[Attached file: /tmp/a/master.flac]",
+        text_elements: [],
+      },
+      {
+        type: "text",
+        text: "[Attached file: /tmp/a/clip.webm]",
+        text_elements: [],
+      },
+    ]);
+  });
 });

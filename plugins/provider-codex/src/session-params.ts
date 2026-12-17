@@ -587,6 +587,21 @@ function codexSkillDirectoryName(skill: CodexCatalogSkill): string {
     : `${skill.name.slice(0, separator + 1)}${directory}`;
 }
 
+const CODEX_PLAYABLE_AUDIO_EXTENSIONS = new Set([
+  ".wav",
+  ".mp3",
+  ".m4a",
+  ".ogg",
+]);
+
+function isCodexAudioFile(file: { path: string; mimeType?: string }): boolean {
+  return (
+    CODEX_PLAYABLE_AUDIO_EXTENSIONS.has(
+      path.extname(file.path).toLowerCase(),
+    ) || file.mimeType === "audio/webm"
+  );
+}
+
 export function toCodexUserInput(
   input: PromptInput[],
   skills: readonly CodexCatalogSkill[] = [],
@@ -607,22 +622,26 @@ export function toCodexUserInput(
       });
     }
   }
-  const chunks = input.map((chunk): CodexUserInput => {
+  const chunks = input.flatMap((chunk): CodexUserInput[] => {
     switch (chunk.type) {
       case "text":
-        return { type: "text", text: chunk.text, text_elements: [] };
+        return [{ type: "text", text: chunk.text, text_elements: [] }];
       case "image":
-        return { type: "image", url: chunk.url };
+        return [{ type: "image", url: chunk.url }];
       case "localImage":
-        return { type: "localImage", path: chunk.path };
-      case "localFile":
-        return {
+        return [{ type: "localImage", path: chunk.path }];
+      case "localFile": {
+        const reference: CodexUserInput = {
           type: "text",
           text: chunk.name
             ? `[Attached file "${chunk.name}": ${chunk.path}]`
             : `[Attached file: ${chunk.path}]`,
           text_elements: [],
         };
+        return isCodexAudioFile(chunk)
+          ? [reference, { type: "localAudio", path: chunk.path }]
+          : [reference];
+      }
     }
   });
   return [...chunks, ...selected.values()];
