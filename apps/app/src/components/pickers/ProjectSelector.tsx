@@ -375,6 +375,7 @@ export function ProjectSelector({
   useEffect(() => {
     if (!open || !focusSearchOnOpenRef.current) return;
     const frame = window.requestAnimationFrame(() => {
+      if (!focusSearchOnOpenRef.current) return;
       (showSearch ? searchInputRef : commandRef).current?.focus();
     });
     return () => window.cancelAnimationFrame(frame);
