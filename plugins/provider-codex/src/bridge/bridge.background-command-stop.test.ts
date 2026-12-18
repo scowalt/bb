@@ -73,7 +73,7 @@ afterEach(async () => {
   rmSync(workspaceDir, { recursive: true, force: true });
 });
 
-function backgroundTaskDeltas() {
+function threadDeltas() {
   return harness.messages
     .filter((message) => message.method === "thread/delta")
     .flatMap((message) => {
@@ -81,11 +81,14 @@ function backgroundTaskDeltas() {
         .object({ deltas: z.array(z.unknown()) })
         .safeParse(message.params);
       return deltas.success ? deltas.data.deltas : [];
-    })
-    .flatMap((delta) => {
-      const parsed = backgroundTaskDeltaSchema.safeParse(delta);
-      return parsed.success ? [parsed.data] : [];
     });
+}
+
+function backgroundTaskDeltas() {
+  return threadDeltas().flatMap((delta) => {
+    const parsed = backgroundTaskDeltaSchema.safeParse(delta);
+    return parsed.success ? [parsed.data] : [];
+  });
 }
 
 async function waitForBackgroundTaskDeltas(count: number) {
@@ -113,6 +116,39 @@ function terminateRequests(): unknown[] {
           .safeParse(request).success,
     );
 }
+
+it("closes the command and its background task before releasing an idle session", async () => {
+  startFakeCodex();
+  await startBackgroundCommand();
+  await waitForBackgroundTaskDeltas(1);
+
+  harness.sendRequest(3, "thread/stop", {
+    threadId: THREAD_ID,
+    providerThreadId,
+    intent: "release",
+    activeTurnId: null,
+  });
+  expect(await harness.waitForResponse(3)).toMatchObject({
+    result: { ok: true },
+  });
+  expect(threadDeltas()).toContainEqual(
+    expect.objectContaining({
+      kind: "item.close",
+      key: { providerItemId: "exec-fx-1" },
+      status: "interrupted",
+    }),
+  );
+  expect(backgroundTaskDeltas()).toMatchObject([
+    {
+      kind: "item.open",
+      item: { familyId: "exec-fx-1", taskStatus: "running" },
+    },
+    {
+      kind: "item.close",
+      item: { familyId: "exec-fx-1", taskStatus: "stopped" },
+    },
+  ]);
+}, 30_000);
 
 it("stops one background command through Codex's terminal API", async () => {
   startFakeCodex();

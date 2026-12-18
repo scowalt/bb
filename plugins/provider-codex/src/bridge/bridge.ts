@@ -537,11 +537,23 @@ function currentSession(
   return session;
 }
 
+function settleChildWork(session: CodexBridgeSession): void {
+  if (session.codexThreadId !== null) {
+    sendThreadDeltas(
+      session,
+      session.translator.clearExitedChildThreadState({
+        providerThreadId: session.codexThreadId,
+      }),
+    );
+  }
+}
+
 function releaseSession(session: CodexBridgeSession): Promise<void> {
   if (session.releasePromise !== null) {
     return session.releasePromise;
   }
   session.closing = true;
+  settleChildWork(session);
   if (sessionsByBbThreadId.get(session.bbThreadId) === session) {
     sessionsByBbThreadId.delete(session.bbThreadId);
   }
@@ -1108,14 +1120,7 @@ function handleChildExit(
       : {}),
     message,
   });
-  if (session.codexThreadId !== null) {
-    sendThreadDeltas(
-      session,
-      session.translator.clearExitedChildThreadState({
-        providerThreadId: session.codexThreadId,
-      }),
-    );
-  }
+  settleChildWork(session);
 }
 
 function spawnChildConnection(callbacks: {
@@ -2529,12 +2534,6 @@ async function handleThreadStop(
       },
     ]);
   }
-  sendThreadDeltas(
-    session,
-    session.translator.clearExitedChildThreadState({
-      providerThreadId: session.codexThreadId,
-    }),
-  );
   await releaseSession(session);
   sendResult(id, { ok: true });
 }

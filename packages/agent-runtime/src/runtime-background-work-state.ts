@@ -13,15 +13,20 @@ interface OpenBackgroundTask {
 
 type OpenBackgroundWork = OpenBackgroundTask | null;
 
+export type BackgroundTaskSettlementReason =
+  | "owner-stopped"
+  | "thread-released";
+
 function stoppedBackgroundTaskItem(
   item: ThreadEventBackgroundTaskItem,
+  reason: BackgroundTaskSettlementReason,
 ): ThreadEventBackgroundTaskItem {
   if (isSettledBackgroundTaskStatus(item.taskStatus)) {
     return { ...item, status: backgroundTaskItemStatus(item.taskStatus) };
   }
   return {
     ...item,
-    ownerStopped: true,
+    ...(reason === "owner-stopped" ? { ownerStopped: true as const } : {}),
     status: backgroundTaskItemStatus("stopped"),
     taskStatus: "stopped",
   };
@@ -37,10 +42,6 @@ export class RuntimeBackgroundWorkState {
     string,
     Map<string, OpenBackgroundWork>
   >();
-
-  clearThread(threadId: string): void {
-    this.openWorkByThreadId.delete(threadId);
-  }
 
   hasOpenWork(): boolean {
     return this.openWorkByThreadId.size > 0;
@@ -64,7 +65,10 @@ export class RuntimeBackgroundWorkState {
     return (this.openWorkByThreadId.get(threadId)?.size ?? 0) > 0;
   }
 
-  settleThread(threadId: string): ThreadEvent[] {
+  settleThread(
+    threadId: string,
+    reason: BackgroundTaskSettlementReason,
+  ): ThreadEvent[] {
     const openWork = this.openWorkByThreadId.get(threadId);
     this.openWorkByThreadId.delete(threadId);
     if (!openWork) {
@@ -79,7 +83,7 @@ export class RuntimeBackgroundWorkState {
               threadId,
               providerThreadId: work.providerThreadId,
               scope: threadScope(),
-              item: stoppedBackgroundTaskItem(work.item),
+              item: stoppedBackgroundTaskItem(work.item, reason),
             },
           ],
     );
@@ -87,7 +91,7 @@ export class RuntimeBackgroundWorkState {
 
   settleAll(): ThreadEvent[] {
     return [...this.openWorkByThreadId.keys()].flatMap((threadId) =>
-      this.settleThread(threadId),
+      this.settleThread(threadId, "owner-stopped"),
     );
   }
 
