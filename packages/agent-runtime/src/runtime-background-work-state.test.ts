@@ -189,15 +189,27 @@ describe("RuntimeBackgroundWorkState", () => {
     expect(state.hasOpenWork()).toBe(true);
   });
 
-  it("forgets a thread's open work without disturbing other threads", () => {
+  it("stops only the released thread's work without marking it for restart recovery", () => {
     const state = new RuntimeBackgroundWorkState();
     state.observe(taskStarted("task-1", { threadId: "t1" }));
     state.observe(taskStarted("task-2", { threadId: "t2" }));
 
-    state.clearThread("t1");
-    expect(state.hasOpenWork()).toBe(true);
+    const events = state.settleThread("t1", "thread-released");
+    expect(events).toEqual([
+      expect.objectContaining({
+        type: "item/backgroundTask/completed",
+        threadId: "t1",
+        item: {
+          ...task("task-1"),
+          status: "interrupted",
+          taskStatus: "stopped",
+        },
+      }),
+    ]);
+    expect(state.hasOpenThreadWork("t1")).toBe(false);
+    expect(state.hasOpenThreadWork("t2")).toBe(true);
 
-    state.clearThread("t2");
+    state.settleThread("t2", "thread-released");
     expect(state.hasOpenWork()).toBe(false);
   });
 
@@ -222,7 +234,7 @@ describe("RuntimeBackgroundWorkState", () => {
     });
     state.observe(taskStarted("task-3", { threadId: "t2" }));
 
-    expect(state.settleThread("t1")).toEqual([
+    expect(state.settleThread("t1", "owner-stopped")).toEqual([
       {
         type: "item/backgroundTask/completed",
         threadId: "t1",
@@ -238,7 +250,7 @@ describe("RuntimeBackgroundWorkState", () => {
       },
     ]);
     expect(state.hasOpenThreadWork("t1")).toBe(false);
-    expect(state.settleThread("t1")).toEqual([]);
+    expect(state.settleThread("t1", "owner-stopped")).toEqual([]);
     expect(state.hasOpenThreadWork("t2")).toBe(true);
   });
 
