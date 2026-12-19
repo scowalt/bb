@@ -108,9 +108,13 @@ environment with the `default` profile, the same browser the side panel shows.
 `--machine` picks another host, `--profile` another persistent profile, and
 `--temporary` a throwaway profile. `--profile` and `--temporary` cannot be
 combined. A thread without an environment needs `--machine`.
-The agent instructions tell agents to browse only with `bb browser-automation`.
-They also tell agents not to drive the user's desktop in-app browser with
-`bb browser`; those commands are for the user's own tabs.
+
+Agents use `bb browser-automation` by default and for the shared Remote browser
+tab. Outside that tab, an explicit user choice takes precedence over an
+applicable project preference. Other tools must be available and permitted.
+If the requested tool can't be used, agents explain why and ask before
+switching tools. The `bb browser` commands are for the user's own desktop
+tabs. Agents must not use them.
 
 ```sh
 bb browser-automation open [--machine <name-or-id>] [--profile <name> | --temporary] --json

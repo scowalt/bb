@@ -1,14 +1,19 @@
 ---
 name: browser-automation
-description: "Drives the shared Remote browser, the same signed-in browser the user sees in the side panel. Use for all web browsing: test a web UI, take screenshots, fill forms, or work on a site that needs clicks or the user's sign-in."
+description: "Drives the shared Remote browser, the same signed-in browser the user sees in the side panel. Use by default for web browsing: test a web UI, take screenshots, fill forms, or work on a site that needs clicks or a sign-in. Skip it when the user or project picks another browsing tool."
 ---
 
 # Browser automation
 
-Use `bb browser-automation` for all web browsing. It drives headless Chrome on a
-bb host, and the user sees and controls it in the side panel's Remote browser
-tab. Don't use `bb browser` to drive the user's desktop in-app browser. Those
-commands are for the user's own tabs.
+Use `bb browser-automation` by default for web browsing, and whenever you need
+the shared Remote browser tab. For tasks that don't need that tab, use the tool
+the user explicitly asks for, or else follow any project preference. Use another
+tool only if it is available and permitted. If you can't use the requested tool,
+explain why and ask before you switch.
+
+It drives headless Chrome on a bb host, and the user sees and controls it in the
+side panel's Remote browser tab. Don't use `bb browser` to drive the user's
+desktop in-app browser. Those commands are for the user's own tabs.
 
 Run `list` first and reuse a `ready` session the thread already has, because the
 user may have opened one from the side panel. Otherwise open one session, keep

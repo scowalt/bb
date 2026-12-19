@@ -1032,17 +1032,41 @@ describe("server live preview", () => {
       await h.harness.lifecycle.dispose();
     }
   });
-  it("points agents at the shared remote browser and its preview directive", async () => {
+  it("defaults to the shared remote browser and explains its preview directive", async () => {
     const h = await setup();
     try {
       const agent = await h.harness.behavior.resolveAgentConfiguration(
         makePluginAgentConfigurationContext(),
       );
       expect(agent.skills).toEqual(["browser-automation"]);
+      expect(agent.instructions).toContain(
+        "Use `bb browser-automation` by default for web browsing",
+      );
+      expect(agent.instructions).toContain("shared Remote browser tab");
+      expect(agent.instructions).not.toContain("for all web browsing");
       expect(agent.instructions).toMatch(/previewDirective.*exactly once/);
       expect(agent.instructions).toContain(
         "`bb browser-automation open --json`",
       );
+    } finally {
+      await h.harness.lifecycle.dispose();
+    }
+  });
+  it("honors explicit browser tool choices before project preferences", async () => {
+    const h = await setup();
+    try {
+      const { instructions } =
+        await h.harness.behavior.resolveAgentConfiguration(
+          makePluginAgentConfigurationContext(),
+        );
+      expect(instructions).toContain(
+        "use the tool the user explicitly requests",
+      );
+      expect(instructions).toContain(
+        "Otherwise, follow any applicable project preference",
+      );
+      expect(instructions).toContain("available and permitted");
+      expect(instructions).toContain("ask before switching tools");
     } finally {
       await h.harness.lifecycle.dispose();
     }
