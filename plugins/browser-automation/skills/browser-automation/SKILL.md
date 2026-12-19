@@ -1,12 +1,23 @@
 ---
 name: browser-automation
-description: Use the Browser Automation BB plugin for all web browsing. It drives the remote browser on the thread's host, the same signed-in browser the user sees in the side panel. Use for browser navigation, snapshots, clicking, forms, and verification screenshots.
+description: Use Browser Automation by default for web browsing and for the shared Remote browser tab. For tasks that don't require that tab, honor the user's choice or project preference for another available, permitted tool. Supports navigation, snapshots, clicking, forms, and verification screenshots.
 ---
 
-Use `bb browser-automation` for all web browsing. It drives the remote browser
-on a bb host: headless Chrome that the user sees and controls in the side
-panel's Remote browser tab. Do not use `bb browser` to drive the user's desktop
-in-app browser; those commands are for the user's own tabs.
+Use `bb browser-automation` by default for web browsing and whenever you need
+the shared Remote browser tab. For tasks that don't require that tab, use the
+tool the user explicitly requests. Otherwise, follow any applicable project
+preference.
+
+Use another tool only if it is available and permitted. If you can't use the
+requested tool, explain why and ask before switching tools.
+
+Do not use `bb browser` to drive the user's desktop in-app browser. Those
+commands are for the user's own tabs.
+
+## Using the shared remote browser
+
+`bb browser-automation` drives headless Chrome on a bb host. The user sees
+and controls it in the side panel's Remote browser tab.
 
 Run `bb browser-automation list --json` first and reuse a `ready` session the
 thread already has; the user may have opened one from the side panel.
