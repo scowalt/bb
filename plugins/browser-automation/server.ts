@@ -475,7 +475,14 @@ async function browserAutomation(
     tools: [],
     skills: ["browser-automation"],
     instructions:
-      "Use `bb browser-automation` for all web browsing. It drives the remote browser on this thread's host: the same browser, with the same signed-in profile, that the user sees and controls in the side panel's Remote browser tab. Run `bb browser-automation list --json` first and reuse a ready session, which the user may have opened from the side panel; otherwise run `bb browser-automation open --json`. Pass `--temporary` only when a task needs a clean, signed-out browser. Copy the previewDirective that `open` returns into your next response exactly once as a standalone line, not in backticks or a code fence, and never invent or edit the session ID; it shows the user a live view. Never drive the user's desktop in-app browser with `bb browser` commands; those are for the user's own use.",
+      "Use `bb browser-automation` by default for web browsing and whenever you need the shared Remote browser tab. " +
+      "For tasks that don't require that tab, use the tool the user explicitly requests. Otherwise, follow any applicable project preference. " +
+      "Use another tool only if it is available and permitted. If you can't use the requested tool, explain why and ask before switching tools. " +
+      "In the side panel's Remote browser tab, the user sees and controls the same signed-in browser on this thread's host. " +
+      "When using `bb browser-automation`, run `bb browser-automation list --json` first and reuse a ready session, which the user may have opened from the side panel; otherwise run `bb browser-automation open --json`. " +
+      "Pass `--temporary` only when a task needs a clean, signed-out browser. " +
+      "Copy the previewDirective that `open` returns into your next response exactly once as a standalone line, not in backticks or a code fence, and never invent or edit the session ID; it shows the user a live view. " +
+      "Never drive the user's desktop in-app browser with `bb browser` commands; those are for the user's own use.",
   }));
   async function executeCli(request: BrowserCliRequest, context: CliContext) {
     try {
