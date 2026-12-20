@@ -181,3 +181,27 @@ it("settles a background command Codex no longer runs instead of leaving it stop
     }),
   });
 }, 30_000);
+
+it("settles background commands when bb restarts the Codex session in a new directory", async () => {
+  startFakeCodex();
+  await startBackgroundCommand();
+  await waitForBackgroundTaskDeltas(1);
+
+  harness.sendRequest(3, "thread/start", {
+    threadId: THREAD_ID,
+    providerThreadId,
+    cwd: workspaceDir,
+    instructionMode: "append",
+    options: { ...FULL_ACCESS_SESSION_OPTIONS },
+  });
+  await harness.waitForResponse(3);
+
+  const [, closed] = await waitForBackgroundTaskDeltas(2);
+  expect(closed).toEqual({
+    kind: "item.close",
+    item: expect.objectContaining({
+      familyId: "exec-fx-1",
+      taskStatus: "stopped",
+    }),
+  });
+}, 30_000);
