@@ -546,6 +546,7 @@ function releaseSession(session: CodexBridgeSession): Promise<void> {
     sessionsByBbThreadId.delete(session.bbThreadId);
   }
   withdrawChildRequests(session, session.pendingChildRequests.keys());
+  settleChildWork(session);
   const previousChildExit = session.previousChildExit;
   session.previousChildExit = null;
   const currentChildExit = session.connection?.kill() ?? Promise.resolve();
@@ -1434,7 +1435,6 @@ async function constructThreadSession(
   };
   sessionsByBbThreadId.set(args.threadId, session);
   if (existing) {
-    settleChildWork(existing);
     const previousChildExit = releaseSession(existing);
     session.previousChildExit = previousChildExit;
     await previousChildExit;
@@ -2531,7 +2531,6 @@ async function handleThreadStop(
       },
     ]);
   }
-  settleChildWork(session);
   await releaseSession(session);
   sendResult(id, { ok: true });
 }
