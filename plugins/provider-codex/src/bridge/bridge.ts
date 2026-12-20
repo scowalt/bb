@@ -546,6 +546,14 @@ function releaseSession(session: CodexBridgeSession): Promise<void> {
     sessionsByBbThreadId.delete(session.bbThreadId);
   }
   withdrawChildRequests(session, session.pendingChildRequests.keys());
+  if (session.codexThreadId !== null) {
+    sendThreadDeltas(
+      session,
+      session.translator.clearExitedChildThreadState({
+        providerThreadId: session.codexThreadId,
+      }),
+    );
+  }
   const previousChildExit = session.previousChildExit;
   session.previousChildExit = null;
   const currentChildExit = session.connection?.kill() ?? Promise.resolve();
