@@ -214,7 +214,7 @@ describe("public thread background tasks", () => {
     },
   );
 
-  it("reports a task the host no longer runs as not running", async () => {
+  it("settles a task the host no longer runs so it leaves the list", async () => {
     await withTestHarness(async (harness) => {
       const fixture = seedBackgroundTaskFixture(harness);
       registerHostRpcResponder(harness, {
@@ -225,7 +225,13 @@ describe("public thread background tasks", () => {
 
       const response = await stopRequest(harness, fixture, "bg-dev-server");
 
-      expect(response.status).toBe(404);
+      expect(response.status).toBe(200);
+      const listed = await harness.app.request(
+        `/api/v1/threads/${fixture.threadId}/background-tasks`,
+      );
+      await expect(readJson(listed)).resolves.toEqual({
+        backgroundTasks: [expect.objectContaining({ itemId: "bg-watcher" })],
+      });
     });
   });
 });
