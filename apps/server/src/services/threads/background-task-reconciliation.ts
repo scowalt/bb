@@ -110,6 +110,21 @@ export function settleBackgroundTasksTheDaemonNoLongerRuns(
   );
 }
 
+export function settleBackgroundTaskTheDaemonNoLongerRuns(
+  deps: SettleDanglingBackgroundTasksDeps,
+  args: { hostId: string; threadId: string; itemId: string },
+): void {
+  settleBackgroundTaskRows(
+    deps,
+    { hostId: args.hostId, reason: "host-daemon-no-longer-runs-task" },
+    listOpenBackgroundTaskItemRowsForHost(deps.db, {
+      hostId: args.hostId,
+    }).filter(
+      (row) => row.threadId === args.threadId && row.itemId === args.itemId,
+    ),
+  );
+}
+
 function settleBackgroundTaskRows(
   deps: SettleDanglingBackgroundTasksDeps,
   args: SettleDanglingBackgroundTasksArgs,
