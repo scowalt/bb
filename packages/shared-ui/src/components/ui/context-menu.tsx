@@ -11,6 +11,23 @@ import {
 } from "./menu-item-hover.js";
 import { LIST_HOVER_TRANSITION } from "./motion.js";
 import { Icon } from "../../components/ui/icon.js";
+import {
+  LONG_PRESS_TARGET_STYLE,
+  useLongPressReleaseSuppression,
+  useTouchLongPress,
+  type TouchLongPressPoint,
+} from "./touch-long-press.js";
+
+type ContextMenuRootProps = React.ComponentProps<
+  typeof ContextMenuPrimitive.Root
+>;
+
+type ContextMenuTriggerElement = React.ComponentRef<
+  typeof ContextMenuPrimitive.Trigger
+>;
+type ContextMenuTriggerProps = React.ComponentPropsWithoutRef<
+  typeof ContextMenuPrimitive.Trigger
+>;
 
 type ContextMenuSubTriggerElement = React.ComponentRef<
   typeof ContextMenuPrimitive.SubTrigger
@@ -80,8 +97,178 @@ const CONTEXT_MENU_LAYER_CLASS = "z-[70]";
 const CONTEXT_MENU_SCROLL_CLASS =
   "max-h-[min(var(--radix-context-menu-content-available-height),calc(100dvh-0.5rem))] overflow-y-auto overflow-x-hidden overscroll-contain";
 
-const ContextMenu = ContextMenuPrimitive.Root;
-const ContextMenuTrigger = ContextMenuPrimitive.Trigger;
+interface ContextMenuTouchContextValue {
+  allowOpen: () => void;
+  armReleaseSuppression: () => void;
+  clearReleaseSuppression: () => void;
+  isSuppressingRelease: () => boolean;
+  handleClickCapture: (event: React.MouseEvent<HTMLElement>) => void;
+}
+
+const ContextMenuTouchContext =
+  React.createContext<ContextMenuTouchContextValue | null>(null);
+
+function ContextMenu({
+  open: controlledOpen,
+  onOpenChange,
+  children,
+  ...props
+}: ContextMenuRootProps) {
+  const [uncontrolledOpen, setUncontrolledOpen] = React.useState(false);
+  const open = controlledOpen ?? uncontrolledOpen;
+  const allowOpenRef = React.useRef(false);
+  const releaseSuppression = useLongPressReleaseSuppression();
+
+  const allowOpen = React.useCallback(() => {
+    allowOpenRef.current = true;
+    queueMicrotask(() => {
+      allowOpenRef.current = false;
+    });
+  }, []);
+
+  const handleOpenChange = React.useCallback(
+    (nextOpen: boolean) => {
+      if (nextOpen) {
+        if (!allowOpenRef.current) {
+          return;
+        }
+        allowOpenRef.current = false;
+      }
+      if (controlledOpen === undefined) {
+        setUncontrolledOpen(nextOpen);
+      }
+      onOpenChange?.(nextOpen);
+    },
+    [controlledOpen, onOpenChange],
+  );
+
+  const contextValue = React.useMemo<ContextMenuTouchContextValue>(
+    () => ({
+      allowOpen,
+      armReleaseSuppression: releaseSuppression.arm,
+      clearReleaseSuppression: releaseSuppression.clear,
+      isSuppressingRelease: releaseSuppression.isSuppressing,
+      handleClickCapture: releaseSuppression.handleClickCapture,
+    }),
+    [allowOpen, releaseSuppression],
+  );
+
+  return (
+    <ContextMenuTouchContext.Provider value={contextValue}>
+      <ContextMenuPrimitive.Root
+        {...props}
+        open={open}
+        onOpenChange={handleOpenChange}
+      >
+        {children}
+      </ContextMenuPrimitive.Root>
+    </ContextMenuTouchContext.Provider>
+  );
+}
+
+const ContextMenuTrigger = React.forwardRef<
+  ContextMenuTriggerElement,
+  ContextMenuTriggerProps
+>(
+  (
+    {
+      disabled = false,
+      style,
+      onPointerDown,
+      onPointerMove,
+      onPointerUp,
+      onPointerCancel,
+      onContextMenu,
+      onClickCapture,
+      onKeyDownCapture,
+      ...props
+    },
+    ref,
+  ) => {
+    const touchContext = React.useContext(ContextMenuTouchContext);
+
+    const handleLongPress = React.useCallback(
+      (point: TouchLongPressPoint) => {
+        const dispatchTarget =
+          point.target instanceof Element &&
+          point.target.isConnected &&
+          point.currentTarget.contains(point.target)
+            ? point.target
+            : point.currentTarget;
+        touchContext?.armReleaseSuppression();
+        const contextMenuEvent = new MouseEvent("contextmenu", {
+          bubbles: true,
+          cancelable: true,
+          clientX: point.clientX,
+          clientY: point.clientY,
+        });
+        const notPrevented = dispatchTarget.dispatchEvent(contextMenuEvent);
+        if (notPrevented) {
+          touchContext?.clearReleaseSuppression();
+        }
+      },
+      [touchContext],
+    );
+
+    const longPress = useTouchLongPress({
+      disabled,
+      onLongPress: handleLongPress,
+    });
+
+    React.useEffect(() => {
+      if (disabled) {
+        touchContext?.clearReleaseSuppression();
+      }
+    }, [disabled, touchContext]);
+
+    return (
+      <ContextMenuPrimitive.Trigger
+        ref={ref}
+        disabled={disabled}
+        style={disabled ? style : { ...LONG_PRESS_TARGET_STYLE, ...style }}
+        {...props}
+        onPointerDown={(event) => {
+          touchContext?.clearReleaseSuppression();
+          onPointerDown?.(event);
+          longPress.handlePointerDown(event);
+        }}
+        onPointerMove={(event) => {
+          onPointerMove?.(event);
+          longPress.handlePointerMove(event);
+        }}
+        onPointerUp={(event) => {
+          onPointerUp?.(event);
+          longPress.handlePointerEnd(event);
+        }}
+        onPointerCancel={(event) => {
+          onPointerCancel?.(event);
+          longPress.handlePointerEnd(event);
+        }}
+        onContextMenu={(event) => {
+          onContextMenu?.(event);
+          if (disabled || event.defaultPrevented) {
+            return;
+          }
+          if (longPress.hasActivePress()) {
+            touchContext?.armReleaseSuppression();
+          }
+          longPress.clearPress();
+          touchContext?.allowOpen();
+        }}
+        onClickCapture={(event) => {
+          onClickCapture?.(event);
+          touchContext?.handleClickCapture(event);
+        }}
+        onKeyDownCapture={(event) => {
+          onKeyDownCapture?.(event);
+          touchContext?.clearReleaseSuppression();
+        }}
+      />
+    );
+  },
+);
+ContextMenuTrigger.displayName = ContextMenuPrimitive.Trigger.displayName;
+
 const ContextMenuGroup = ContextMenuPrimitive.Group;
 const ContextMenuPortal = ContextMenuPrimitive.Portal;
 const ContextMenuSub = ContextMenuPrimitive.Sub;
@@ -131,27 +318,10 @@ ContextMenuSubTrigger.displayName = ContextMenuPrimitive.SubTrigger.displayName;
 const ContextMenuSubContent = React.forwardRef<
   ContextMenuSubContentElement,
   ContextMenuSubContentProps
->(({ className, ...props }, ref) => (
-  <ContextMenuPrimitive.SubContent
-    ref={ref}
-    {...usePortalScopeProps()}
-    className={cn(
-      CONTEXT_MENU_LAYER_CLASS,
-      "min-w-28 rounded-md border bg-popover p-1 text-popover-foreground shadow-md data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2",
-      CONTEXT_MENU_SCROLL_CLASS,
-      className,
-    )}
-    {...props}
-  />
-));
-ContextMenuSubContent.displayName = ContextMenuPrimitive.SubContent.displayName;
-
-const ContextMenuContent = React.forwardRef<
-  ContextMenuContentElement,
-  ContextMenuContentProps
->(({ className, children, onPointerUpCapture, ...props }, ref) => (
-  <ContextMenuPrimitive.Portal>
-    <ContextMenuPrimitive.Content
+>(({ className, onPointerUpCapture, ...props }, ref) => {
+  const touchContext = React.useContext(ContextMenuTouchContext);
+  return (
+    <ContextMenuPrimitive.SubContent
       ref={ref}
       {...usePortalScopeProps()}
       className={cn(
@@ -163,13 +333,44 @@ const ContextMenuContent = React.forwardRef<
       {...props}
       onPointerUpCapture={(event) => {
         onPointerUpCapture?.(event);
-        if (event.button !== 0) event.preventDefault();
+        if (event.button !== 0 || touchContext?.isSuppressingRelease()) {
+          event.preventDefault();
+        }
       }}
-    >
-      <MenuHoverProvider>{children}</MenuHoverProvider>
-    </ContextMenuPrimitive.Content>
-  </ContextMenuPrimitive.Portal>
-));
+    />
+  );
+});
+ContextMenuSubContent.displayName = ContextMenuPrimitive.SubContent.displayName;
+
+const ContextMenuContent = React.forwardRef<
+  ContextMenuContentElement,
+  ContextMenuContentProps
+>(({ className, children, onPointerUpCapture, ...props }, ref) => {
+  const touchContext = React.useContext(ContextMenuTouchContext);
+  return (
+    <ContextMenuPrimitive.Portal>
+      <ContextMenuPrimitive.Content
+        ref={ref}
+        {...usePortalScopeProps()}
+        className={cn(
+          CONTEXT_MENU_LAYER_CLASS,
+          "min-w-28 rounded-md border bg-popover p-1 text-popover-foreground shadow-md data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2",
+          CONTEXT_MENU_SCROLL_CLASS,
+          className,
+        )}
+        {...props}
+        onPointerUpCapture={(event) => {
+          onPointerUpCapture?.(event);
+          if (event.button !== 0 || touchContext?.isSuppressingRelease()) {
+            event.preventDefault();
+          }
+        }}
+      >
+        <MenuHoverProvider>{children}</MenuHoverProvider>
+      </ContextMenuPrimitive.Content>
+    </ContextMenuPrimitive.Portal>
+  );
+});
 ContextMenuContent.displayName = ContextMenuPrimitive.Content.displayName;
 
 const ContextMenuItem = React.forwardRef<
