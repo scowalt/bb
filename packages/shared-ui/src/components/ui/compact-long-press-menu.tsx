@@ -2,64 +2,18 @@ import {
   useCallback,
   useEffect,
   useEffectEvent,
-  useRef,
   useState,
-  type CSSProperties,
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
 import { Slot } from "@radix-ui/react-slot";
 import { DropdownMenu, DropdownMenuContent } from "./dropdown-menu";
-
-const LONG_PRESS_MS = 700;
-const LONG_PRESS_MOVE_SLOP_PX = 10;
-const FLING_STOP_WINDOW_MS = 100;
-
-const LONG_PRESS_TARGET_STYLE: CSSProperties = {
-  WebkitTouchCallout: "none",
-};
-
-const CLAIMED_PRESS_EVENT_KEY = Symbol.for(
-  "bb.compactLongPressMenu.claimedPressEvent",
-);
-
-function isClaimedPressEvent(event: Event): boolean {
-  return Reflect.get(event, CLAIMED_PRESS_EVENT_KEY) === true;
-}
-
-function claimPressEvent(event: Event) {
-  Reflect.set(event, CLAIMED_PRESS_EVENT_KEY, true);
-}
-
-const lastScrollTimeStamps = new WeakMap<EventTarget, number>();
-const scrollTrackedDocuments = new WeakSet<Document>();
-
-function trackScrolls(ownerDocument: Document) {
-  if (scrollTrackedDocuments.has(ownerDocument)) return;
-  scrollTrackedDocuments.add(ownerDocument);
-  ownerDocument.addEventListener(
-    "scroll",
-    (event) => {
-      if (event.target !== null) {
-        lastScrollTimeStamps.set(event.target, event.timeStamp);
-      }
-    },
-    { capture: true, passive: true },
-  );
-}
-
-function lastScrollUnder(element: Element): number {
-  let latest = lastScrollTimeStamps.get(element.ownerDocument) ?? -Infinity;
-  for (
-    let scroller: Element | null = element;
-    scroller !== null;
-    scroller = scroller.parentElement
-  ) {
-    latest = Math.max(latest, lastScrollTimeStamps.get(scroller) ?? -Infinity);
-  }
-  return latest;
-}
+import {
+  LONG_PRESS_TARGET_STYLE,
+  useLongPressReleaseSuppression,
+  useTouchLongPress,
+} from "./touch-long-press.js";
 
 interface CompactLongPressMenuProps {
   children: ReactNode;
@@ -80,36 +34,7 @@ export function CompactLongPressMenu({
 }: CompactLongPressMenuProps) {
   const [open, setOpen] = useState(false);
   const [hasOpened, setHasOpened] = useState(false);
-  const timerRef = useRef<number | null>(null);
-  const pressRef = useRef<{
-    pointerId: number;
-    x: number;
-    y: number;
-    target: Element;
-    timeStamp: number;
-  } | null>(null);
-  const suppressClickRef = useRef(false);
-
-  const clearPress = useCallback(() => {
-    if (timerRef.current !== null) {
-      window.clearTimeout(timerRef.current);
-      timerRef.current = null;
-    }
-    pressRef.current = null;
-  }, []);
-
-  useEffect(() => clearPress, [clearPress]);
-
-  useEffect(() => {
-    trackScrolls(document);
-  }, []);
-
-  useEffect(() => {
-    if (disabled || dragging) {
-      clearPress();
-      suppressClickRef.current = false;
-    }
-  }, [clearPress, disabled, dragging]);
+  const releaseSuppression = useLongPressReleaseSuppression();
 
   const handleOpenChange = useCallback(
     (nextOpen: boolean) => {
@@ -136,79 +61,30 @@ export function CompactLongPressMenu({
   }, [closedForDrag]);
 
   const openMenu = useCallback(() => {
-    clearPress();
     setHasOpened(true);
     handleOpenChange(true);
-  }, [clearPress, handleOpenChange]);
+  }, [handleOpenChange]);
+
+  const longPress = useTouchLongPress({
+    disabled: disabled || dragging,
+    onLongPress: () => {
+      releaseSuppression.arm();
+      openMenu();
+    },
+  });
+
+  useEffect(() => {
+    if (disabled || dragging) {
+      releaseSuppression.clear();
+    }
+  }, [disabled, dragging, releaseSuppression]);
 
   const handlePointerDown = useCallback(
     (event: ReactPointerEvent<HTMLElement>) => {
-      suppressClickRef.current = false;
-      if (disabled || dragging) {
-        return;
-      }
-      if (event.pointerType !== "touch" && event.pointerType !== "pen") {
-        return;
-      }
-      if (!event.isPrimary) {
-        return;
-      }
-      if (isClaimedPressEvent(event.nativeEvent)) {
-        return;
-      }
-      claimPressEvent(event.nativeEvent);
-      clearPress();
-      const target = event.currentTarget;
-      if (event.timeStamp - lastScrollUnder(target) < FLING_STOP_WINDOW_MS) {
-        return;
-      }
-      pressRef.current = {
-        pointerId: event.pointerId,
-        x: event.clientX,
-        y: event.clientY,
-        target,
-        timeStamp: event.timeStamp,
-      };
-      timerRef.current = window.setTimeout(() => {
-        timerRef.current = null;
-        const press = pressRef.current;
-        if (press === null) {
-          return;
-        }
-        pressRef.current = null;
-        if (lastScrollUnder(press.target) >= press.timeStamp) {
-          return;
-        }
-        suppressClickRef.current = true;
-        openMenu();
-      }, LONG_PRESS_MS);
+      releaseSuppression.clear();
+      longPress.handlePointerDown(event);
     },
-    [clearPress, disabled, dragging, openMenu],
-  );
-
-  const handlePointerMove = useCallback(
-    (event: ReactPointerEvent<HTMLElement>) => {
-      const press = pressRef.current;
-      if (press === null || press.pointerId !== event.pointerId) {
-        return;
-      }
-      if (
-        Math.abs(event.clientX - press.x) > LONG_PRESS_MOVE_SLOP_PX ||
-        Math.abs(event.clientY - press.y) > LONG_PRESS_MOVE_SLOP_PX
-      ) {
-        clearPress();
-      }
-    },
-    [clearPress],
-  );
-
-  const handlePointerEnd = useCallback(
-    (event: ReactPointerEvent<HTMLElement>) => {
-      if (pressRef.current?.pointerId === event.pointerId) {
-        clearPress();
-      }
-    },
-    [clearPress],
+    [longPress, releaseSuppression],
   );
 
   const handleContextMenu = useCallback(
@@ -221,54 +97,26 @@ export function CompactLongPressMenu({
         return;
       }
       event.preventDefault();
-      if (pressRef.current !== null) {
-        suppressClickRef.current = true;
+      if (longPress.hasActivePress()) {
+        releaseSuppression.arm();
       }
+      longPress.clearPress();
       openMenu();
     },
-    [disabled, dragging, openMenu],
+    [disabled, dragging, longPress, openMenu, releaseSuppression],
   );
-
-  const handleClickCapture = useCallback(
-    (event: ReactMouseEvent<HTMLElement> | MouseEvent) => {
-      if (!suppressClickRef.current) {
-        return;
-      }
-      suppressClickRef.current = false;
-      event.preventDefault();
-      event.stopPropagation();
-    },
-    [],
-  );
-
-  useEffect(() => {
-    if (!open) return;
-    const clearSuppressedClick = () => {
-      suppressClickRef.current = false;
-    };
-    document.addEventListener("click", handleClickCapture, true);
-    document.addEventListener("pointerdown", clearSuppressedClick, true);
-    document.addEventListener("keydown", clearSuppressedClick, true);
-    return () => {
-      document.removeEventListener("click", handleClickCapture, true);
-      document.removeEventListener("pointerdown", clearSuppressedClick, true);
-      document.removeEventListener("keydown", clearSuppressedClick, true);
-    };
-  }, [handleClickCapture, open]);
 
   return (
     <>
       <Slot
         style={LONG_PRESS_TARGET_STYLE}
         onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
-        onPointerUp={handlePointerEnd}
-        onPointerCancel={handlePointerEnd}
+        onPointerMove={longPress.handlePointerMove}
+        onPointerUp={longPress.handlePointerEnd}
+        onPointerCancel={longPress.handlePointerEnd}
         onContextMenu={handleContextMenu}
-        onClickCapture={handleClickCapture}
-        onKeyDownCapture={() => {
-          suppressClickRef.current = false;
-        }}
+        onClickCapture={releaseSuppression.handleClickCapture}
+        onKeyDownCapture={releaseSuppression.clear}
       >
         {children}
       </Slot>
@@ -277,13 +125,9 @@ export function CompactLongPressMenu({
           <DropdownMenuContent
             mobileTitle={label}
             aria-label={label}
-            onPointerDownCapture={() => {
-              suppressClickRef.current = false;
-            }}
-            onClickCapture={handleClickCapture}
-            onKeyDownCapture={() => {
-              suppressClickRef.current = false;
-            }}
+            onPointerDownCapture={releaseSuppression.clear}
+            onClickCapture={releaseSuppression.handleClickCapture}
+            onKeyDownCapture={releaseSuppression.clear}
           >
             {items}
           </DropdownMenuContent>
