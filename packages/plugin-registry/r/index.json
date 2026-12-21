@@ -462,6 +462,10 @@
       "type": "registry:ui"
     },
     {
+      "name": "touch-long-press",
+      "type": "registry:ui"
+    },
+    {
       "name": "truncate-path-middle",
       "type": "registry:ui"
     },
