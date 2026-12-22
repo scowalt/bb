@@ -53,6 +53,7 @@ import type {
 } from "@/components/dialogs/ThreadArchiveDialog";
 import { defineSplit } from "@/lib/define-split";
 import { ArchivedThreadToastDescription } from "@/components/thread/ArchivedThreadToastDescription";
+import { showArchivedThreadsToast } from "@/components/thread/showArchivedThreadsToast";
 import { destroyPersistedBrowserViewsForThread } from "@/components/secondary-panel/browserViewVisibilityCoordinator";
 import { getThreadReadToggleAction } from "@bb/client-core";
 import {
@@ -526,7 +527,8 @@ export function ThreadActionsProvider({
         : null;
       const previousRoute = viewedRouteRef.current;
       if (destination !== null) viewedRouteRef.current = destination;
-      appToast.success(
+      void showArchivedThreadsToast(
+        archivedThreadIds,
         singleThread !== null || archivedThreadIds.length === 1
           ? "Thread archived"
           : "Threads archived",
