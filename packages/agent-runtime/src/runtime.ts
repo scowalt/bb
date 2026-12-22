@@ -55,7 +55,10 @@ import {
   stampThreadEventScope,
 } from "./runtime-thread-identity.js";
 import { RuntimeThreadGoalState } from "./runtime-thread-goal-state.js";
-import { RuntimeBackgroundWorkState } from "./runtime-background-work-state.js";
+import {
+  RuntimeBackgroundWorkState,
+  type BackgroundTaskSettlementReason,
+} from "./runtime-background-work-state.js";
 import { RuntimeTurnState } from "./runtime-turn-state.js";
 import type {
   AgentRuntimeContributedEnvEntry,
@@ -365,15 +368,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
     onProviderThreadDetached: (threadId) => {
       toolCalls.cancelThread(threadId);
       threadIdentityRegistry.clearThread(threadId);
-      clearThreadRuntimeConfig(threadId);
-      turnState.clearThread(threadId);
-      const settlements = backgroundWorkState.settleThread(threadId);
-      if (!suppressedThreadEventIds.has(threadId)) {
-        for (const event of settlements) {
-          options.onEvent(event);
-        }
-      }
-      threadEventGrammar.clearThread(threadId);
+      clearThreadRuntimeState(threadId, "owner-stopped");
     },
     onStderr: options.onStderr,
     skillRoots,
@@ -863,9 +858,21 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
       providerState,
       threadId,
     });
+    clearThreadRuntimeState(threadId, "thread-released");
+  }
+
+  function clearThreadRuntimeState(
+    threadId: string,
+    reason: BackgroundTaskSettlementReason,
+  ): void {
     clearThreadRuntimeConfig(threadId);
     turnState.clearThread(threadId);
-    backgroundWorkState.clearThread(threadId);
+    const settlements = backgroundWorkState.settleThread(threadId, reason);
+    if (!suppressedThreadEventIds.has(threadId)) {
+      for (const event of settlements) {
+        options.onEvent(event);
+      }
+    }
     threadEventGrammar.clearThread(threadId);
   }
 

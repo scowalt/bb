@@ -1,9 +1,13 @@
+import { updateThread } from "@bb/db";
+import { threadBackgroundTasksResponseSchema } from "@bb/server-contract";
 import { describe, expect, it } from "vitest";
 import { sendTextMessage } from "../../helpers/api.js";
 import {
   waitForHostDisconnected,
+  waitForThreadOutputContaining,
   waitForThreadStatus,
 } from "../../helpers/assertions.js";
+import { createReadyHostThread } from "../../helpers/fixtures.js";
 import { withHarness, type IntegrationHarness } from "../../helpers/harness.js";
 import {
   createRecoveryThread,
@@ -28,6 +32,66 @@ function backgroundTaskStates(harness: IntegrationHarness, threadId: string) {
 }
 
 describe("fake provider background task shutdown integration", () => {
+  it(
+    "settles a command when the next turn releases its old environment",
+    () =>
+      withHarness(
+        { builtinPlugins: ["environment-git-worktree"] },
+        async (harness) => {
+          const { thread } = await createRecoveryThread(
+            harness,
+            "Move with background work",
+            "managed-worktree",
+          );
+          const target = await createReadyHostThread(harness, {
+            projectId: thread.projectId,
+            workspace: { type: "unmanaged", path: harness.repoDir },
+          });
+          await sendTextMessage(harness.api, thread.id, { text: "bg_task" });
+          await waitForThreadStatus(
+            harness.api,
+            thread.id,
+            "idle",
+            TURN_TIMEOUT_MS,
+          );
+          const runningTasks = async () => {
+            const response = await harness.api.threads[":id"][
+              "background-tasks"
+            ].$get({
+              param: { id: thread.id },
+            });
+            return threadBackgroundTasksResponseSchema.parse(
+              await response.json(),
+            ).backgroundTasks;
+          };
+          const before = await runningTasks();
+          expect(before).toHaveLength(1);
+
+          updateThread(harness.db, harness.hub, thread.id, {
+            environmentId: target.environment.id,
+          });
+          await sendTextMessage(harness.api, thread.id, {
+            text: "after move bg_task",
+          });
+          await waitForThreadOutputContaining(
+            harness.api,
+            thread.id,
+            "Response to: after move bg_task",
+            TURN_TIMEOUT_MS,
+          );
+          const after = await runningTasks();
+          expect(after).toHaveLength(1);
+          expect(after[0]?.itemId).not.toBe(before[0]?.itemId);
+          expect(
+            backgroundTaskStates(harness, thread.id).map(
+              (item) => item.taskStatus,
+            ),
+          ).toEqual(["running", "stopped", "running"]);
+        },
+      ),
+    RECOVERY_TEST_TIMEOUT_MS,
+  );
+
   it(
     "records an idle thread's open background task as stopped when the daemon shuts down",
     () =>
