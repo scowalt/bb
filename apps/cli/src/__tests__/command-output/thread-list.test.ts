@@ -79,19 +79,42 @@ describe("bb thread list command output", () => {
     },
   );
 
-  it("bb thread list pages with --limit and --offset and names the next offset when the page is full", async () => {
-    const list = vi.fn(async () =>
-      ["thread-a", "thread-b"].map((id) =>
-        fixtures.makeThread({
-          id,
-          projectId: "proj-1",
-          providerId: "codex",
-          status: "idle",
-          createdAt: 1,
-          updatedAt: 1,
-        }),
-      ),
+  const makeThreads = (count: number) =>
+    Array.from({ length: count }, (_, index) =>
+      fixtures.makeThread({
+        id: `thread-${index}`,
+        projectId: "proj-1",
+        providerId: "codex",
+        status: "idle",
+        createdAt: 1,
+        updatedAt: 1,
+      }),
     );
+
+  it("bb thread list --json says on stderr that the default limit cut the list", async () => {
+    const threads = makeThreads(200);
+    stubServerApi({ "v1.threads.$get": async () => threads });
+
+    await runCommand(["thread", "list", "--json"], register);
+
+    expect(collectLogPayloads(vi.mocked(console.log))).toEqual([
+      JSON.stringify(threads, null, 2),
+    ]);
+    expect(collectLogPayloads(vi.mocked(console.error))).toEqual([
+      "(Showing 200 threads from offset 0; more may follow. Use --offset 200 for the next page, or a higher --limit.)",
+    ]);
+  });
+
+  it("bb thread list --json prints nothing on stderr when the page is not full", async () => {
+    stubServerApi({ "v1.threads.$get": async () => makeThreads(199) });
+
+    await runCommand(["thread", "list", "--json"], register);
+
+    expect(console.error).not.toHaveBeenCalled();
+  });
+
+  it("bb thread list pages with --limit and --offset and names the next offset when the page is full", async () => {
+    const list = vi.fn(async () => makeThreads(2));
     stubServerApi({
       "v1.threads.$get": list,
       "v1.projects.$get": async () => [{ id: "proj-1", name: "Alpha" }],
@@ -106,7 +129,7 @@ describe("bb thread list command output", () => {
       query: { archived: "false", limit: "2", offset: "4" },
     });
     expect(console.error).toHaveBeenCalledWith(
-      "(Showing 2 threads from offset 4; more may follow. Use --offset 6 for the next page.)",
+      "(Showing 2 threads from offset 4; more may follow. Use --offset 6 for the next page, or a higher --limit.)",
     );
   });
 
