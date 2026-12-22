@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import * as domain from "@bb/domain";
+import { makeThreadQueuedMessage } from "@bb/test-helpers/domain-fixtures";
 import {
   setupCommandOutputTestEnvironment,
   collectLogLines,
@@ -92,6 +93,76 @@ describe("bb thread action command output", () => {
       archivedAt,
       archivedThreadIds: ["thread-child-1"],
     });
+  });
+
+  it.each([{ flags: [] }, { flags: ["--json"] }])(
+    "bb thread archive $flags names the scheduled messages it stops from sending",
+    async ({ flags }) => {
+      const sendAt = 1_700_000_000_000;
+      const queued: Record<string, domain.ThreadQueuedMessage[]> = {
+        "thread-child-1": [
+          makeThreadQueuedMessage({ id: "qmsg_unscheduled" }),
+          makeThreadQueuedMessage({
+            id: "qmsg_notice",
+            sendAt,
+            systemNotice: { kind: "child-needs-attention", subject: null },
+          }),
+        ],
+        "thread-archive-1": [
+          makeThreadQueuedMessage({
+            id: "qmsg_check",
+            threadId: "thread-archive-1",
+            sendAt,
+            content: [
+              { type: "text", text: "Check the\ndeploy", mentions: [] },
+            ],
+          }),
+        ],
+      };
+      stubServerApi({
+        "v1.threads.:id.archive-all.$post": vi.fn(async () => ({
+          ok: true,
+          archivedThreadIds: ["thread-child-1", "thread-archive-1"],
+        })),
+        "v1.threads.:id.$get": stubArchivedThread("thread-archive-1", 1),
+        "v1.threads.:id.queued-messages.$get": async (request: {
+          param: { id: string };
+        }) => queued[request.param.id],
+      });
+
+      await runCommand(
+        ["thread", "archive", "thread-archive-1", ...flags],
+        register,
+      );
+
+      expect(collectLogLines(vi.mocked(console.error))).toEqual([
+        "1 scheduled message will not send while its thread is archived:",
+        `  qmsg_check on thread-archive-1, scheduled for ${new Date(sendAt).toLocaleString()}: Check the deploy`,
+        "Run `bb thread unarchive <thread>` to let it send, or `bb thread queue delete <thread> <message>` to drop it.",
+      ]);
+    },
+  );
+
+  it("bb thread archive still succeeds when it cannot list scheduled messages", async () => {
+    stubServerApi({
+      "v1.threads.:id.archive-all.$post": vi.fn(async () => ({
+        ok: true,
+        archivedThreadIds: ["thread-archive-1"],
+      })),
+      "v1.threads.:id.$get": stubArchivedThread("thread-archive-1", 1),
+      "v1.threads.:id.queued-messages.$get": async () => {
+        throw new Error("HTTP 500: boom");
+      },
+    });
+
+    await runCommand(["thread", "archive", "thread-archive-1"], register);
+
+    expect(collectLogLines(vi.mocked(console.log))).toEqual([
+      "Thread thread-archive-1 archived",
+    ]);
+    expect(collectLogLines(vi.mocked(console.error))).toEqual([
+      "Could not check for scheduled messages: HTTP 500: boom",
+    ]);
   });
 
   it("bb thread archive prefixes failures with thread context", async () => {

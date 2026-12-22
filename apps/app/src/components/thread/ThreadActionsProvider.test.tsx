@@ -15,7 +15,10 @@ import type { Thread } from "@bb/domain";
 import type { ThreadCascadeListResponse } from "@bb/server-contract";
 import { makeThread as makeThreadFixture } from "@bb/test-helpers/domain-fixtures";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { makeThreadListEntry } from "@bb/test-helpers/domain-fixtures";
+import {
+  makeThreadListEntry,
+  makeThreadQueuedMessage,
+} from "@bb/test-helpers/domain-fixtures";
 import {
   makeProjectWithThreadsResponse,
   makeSidebarBootstrapResponse,
@@ -126,6 +129,7 @@ vi.mock("@/lib/sdk", () => ({
       archiveAll: vi.fn(),
       childSummary: vi.fn(),
       experimental_listCascade: vi.fn(),
+      queuedMessages: { list: vi.fn() },
       unarchive: vi.fn(),
     },
   },
@@ -238,6 +242,7 @@ beforeEach(() => {
     ok: true,
   });
   mockCascade({ thr_parent: ["thr_child"] });
+  vi.mocked(sdk.threads.queuedMessages.list).mockResolvedValue([]);
   vi.mocked(sdk.threads.unarchive).mockResolvedValue({
     ok: true,
     progress: "complete",
@@ -349,6 +354,63 @@ describe("ThreadActionsProvider archive confirmation", () => {
     expect(sdk.threads.unarchive).toHaveBeenNthCalledWith(2, {
       threadId: "thr_child",
     });
+  });
+
+  it("names the scheduled messages the archive stops from sending, beside Undo", async () => {
+    mocks.confirmThreadArchive = false;
+    vi.mocked(sdk.threads.queuedMessages.list).mockImplementation(
+      async ({ threadId }) =>
+        threadId === "thr_parent"
+          ? [
+              makeThreadQueuedMessage({
+                sendAt: new Date(2030, 0, 2, 19, 46).getTime(),
+                content: [
+                  { type: "text", text: "Check the deploy", mentions: [] },
+                ],
+              }),
+              makeThreadQueuedMessage(),
+            ]
+          : [
+              makeThreadQueuedMessage({
+                sendAt: 1,
+                systemNotice: { kind: "child-needs-attention", subject: null },
+              }),
+            ],
+    );
+    renderProvider(<ArchiveButton thread={makeThread()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Archive" }));
+    await vi.waitFor(() => expect(appToast.warning).toHaveBeenCalledTimes(1));
+    expect(appToast.success).not.toHaveBeenCalled();
+    const [title, options] = vi.mocked(appToast.warning).mock.calls[0] ?? [];
+    expect(title).toBe("Thread archived. 1 scheduled message won’t send");
+    render(<div data-testid="toast">{options?.description}</div>);
+    expect(screen.getByTestId("toast").textContent).toContain(
+      "Jan 2 7:46 PM: Check the deploy",
+    );
+    if (options?.cancel === undefined) throw new Error("Expected archive Undo");
+    render(<button onClick={options.cancel.onClick}>Undo archive</button>);
+    fireEvent.click(screen.getByRole("button", { name: "Undo archive" }));
+    await vi.waitFor(() =>
+      expect(sdk.threads.unarchive).toHaveBeenCalledWith({
+        threadId: "thr_parent",
+      }),
+    );
+  });
+
+  it("still offers Undo when it cannot check for scheduled messages", async () => {
+    mocks.confirmThreadArchive = false;
+    vi.mocked(sdk.threads.queuedMessages.list).mockRejectedValue(
+      new Error("offline"),
+    );
+    renderProvider(<ArchiveButton thread={makeThread()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Archive" }));
+    await vi.waitFor(() =>
+      expect(appToast.success).toHaveBeenCalledWith(
+        "Thread archived",
+        expect.objectContaining({ cancel: expect.anything() }),
+      ),
+    );
+    expect(appToast.error).toHaveBeenCalledTimes(1);
   });
 
   it("keeps confirmation enabled before settings are available", async () => {

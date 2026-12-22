@@ -104,6 +104,11 @@ Background tasks:
   BB_THREAD_ID and its matching BB_THREAD_TOKEN), or CLI (with any unverified
   BB_THREAD_ID).
 
+  A message scheduled for a thread does not send while the thread is archived.
+  The command names each one on stderr, with or without `--json`, and so does
+  `bb environment archive-threads`. Unarchiving the thread lets it send, at once
+  if its time has passed.
+
   Archive is not a hard stop: for 30 seconds a running turn and the thread's
   terminals keep going, and unarchiving within that window leaves everything in
   place. Use `thread stop` to end a run now.
