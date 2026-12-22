@@ -184,6 +184,29 @@ describe("bb environment command output", () => {
     ]);
   });
 
+  it("bb environment list --json says on stderr that the limit cut the list", async () => {
+    const rows = [
+      fixtures.makeEnvironment({
+        id: "env-1",
+        projectId: "project-1",
+        hostId: "host-1",
+      }),
+    ];
+    stubServerApi({ "v1.environments.$get": async () => rows });
+
+    await runCommand(
+      ["environment", "list", "--limit", "1", "--json"],
+      register,
+    );
+
+    expect(collectLogLines(vi.mocked(console.log))).toEqual([
+      JSON.stringify(rows, null, 2),
+    ]);
+    expect(collectLogLines(vi.mocked(console.error))).toEqual([
+      "(Showing 1 environments from offset 0; more may follow. Use --offset 1 for the next page, or a higher --limit.)",
+    ]);
+  });
+
   it.each(["--limit", "--offset"])(
     "bb environment list names invalid %s as a non-negative integer",
     async (flag) => {

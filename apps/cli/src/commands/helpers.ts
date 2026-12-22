@@ -129,6 +129,6 @@ export function printListPageNotice(args: PrintListPageNoticeArgs): void {
   if (args.count < args.limit) return;
   const offset = args.offset ?? 0;
   console.error(
-    `(Showing ${args.count} ${args.noun} from offset ${offset}; more may follow. Use --offset ${offset + args.count} for the next page.)`,
+    `(Showing ${args.count} ${args.noun} from offset ${offset}; more may follow. Use --offset ${offset + args.count} for the next page, or a higher --limit.)`,
   );
 }
