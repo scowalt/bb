@@ -175,7 +175,8 @@ export function registerListCommand(
           limit,
           ...(offset === undefined ? {} : { offset }),
         });
-        if (outputJson(opts, threads)) return;
+        const page = { count: threads.length, limit, noun: "threads", offset };
+        if (outputJson(opts, threads)) return printListPageNotice(page);
         if (threads.length === 0) {
           console.log("No threads found");
           return;
@@ -185,12 +186,7 @@ export function registerListCommand(
           projects.map((project) => [project.id, project.name]),
         );
         printThreadTable(threads, projectNames);
-        printListPageNotice({
-          count: threads.length,
-          limit,
-          noun: "threads",
-          offset,
-        });
+        printListPageNotice(page);
       }),
     );
 }
