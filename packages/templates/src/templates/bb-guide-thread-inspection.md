@@ -32,9 +32,11 @@ Listing:
   "-". Use --json for the full thread records.
 
   The list prints one page: 200 threads unless --limit says otherwise.
-  When a page is full, the table is followed by a note on stderr
-  naming the --offset of the next page; --json prints only the page
-  (SDK: `threads.list({ limit, offset })`, where `limit` is required).
+  When a page is full, with or without --json, a note on stderr says
+  that more may follow and names the --offset of the next page. Before
+  you conclude that no thread matches, check for that note or compare
+  with `bb thread count` (SDK: `threads.list({ limit, offset })`, where
+  `limit` is required).
 
   bb thread search <query> [--limit <1-50>]
                                              Search threads and messages
