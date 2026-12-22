@@ -27,6 +27,7 @@ import {
   prependErrorContext,
   printListPageNotice,
 } from "./helpers.js";
+import { reportUnsentScheduledMessages } from "./thread/scheduled-messages.js";
 
 interface EnvironmentCommitCommandOptions {
   json?: boolean;
@@ -659,11 +660,11 @@ export function registerEnvironmentCommands(
     .option("--json", "Print machine-readable JSON output")
     .action(
       action(async (id: string, opts: EnvironmentCommitCommandOptions) => {
-        const result = await createCliBbSdk(
-          getUrl(),
-        ).environments.archiveThreads({
+        const sdk = createCliBbSdk(getUrl());
+        const result = await sdk.environments.archiveThreads({
           environmentId: id,
         });
+        await reportUnsentScheduledMessages(sdk, result.archivedThreadIds);
         if (outputJson(opts, result)) return;
         console.log(
           `Archived ${result.archivedThreadIds.length} thread(s) in environment ${id}`,
