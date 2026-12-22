@@ -4,7 +4,6 @@ import { updateThreadTabsRequestSchema } from "@bb/server-contract";
 import {
   RESTART_RESUME_RETRY_REASON,
   queuedMessageWaitHolderSchema,
-  type PromptInput,
   type QueuedMessageWaitHolder,
 } from "@bb/domain";
 import type { ThreadQueuedMessagesResult } from "@bb/sdk";
@@ -15,6 +14,7 @@ import {
 } from "../../table.js";
 import { describeQueueWait } from "./actions.js";
 import { resolveSenderThreadId } from "../../context-env.js";
+import { queuedMessagePreview } from "./scheduled-messages.js";
 import { formatQueueSendCountdown, parseSendAt } from "./send-time.js";
 import { action } from "../../action.js";
 import { createCliBbSdk } from "../../client.js";
@@ -161,14 +161,6 @@ function printQueueTable(rows: ThreadQueuedMessagesResult): void {
     console.log(`Failed ${row.id}: ${row.failureReason}`);
     console.log(`Retry: bb thread queue send ${row.threadId} ${row.id}`);
   }
-}
-
-function queuedMessagePreview(content: PromptInput[]): string {
-  const text = content
-    .filter((block) => block.type === "text")
-    .map((block) => block.text)
-    .join(" ");
-  return text.trim() === "" ? "(no text)" : text;
 }
 
 function parseWaitHolder(value: string): QueuedMessageWaitHolder {
