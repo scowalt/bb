@@ -42,6 +42,7 @@ import {
   promptTextInput,
   type PromptAttachmentOptions,
 } from "./helpers.js";
+import { reportUnsentScheduledMessages } from "./scheduled-messages.js";
 import { SEND_AT_HELP, parseSendAt } from "./send-time.js";
 
 interface ThreadUpdateCommandOptions {
@@ -306,6 +307,9 @@ export function registerActionsCommands(
           }
           const alreadyArchived = !archivedThreadIds.includes(threadId);
           const { archivedAt } = await sdk.threads.get({ threadId });
+          await reportUnsentScheduledMessages(sdk, [
+            ...new Set([...archivedThreadIds, threadId]),
+          ]);
           if (
             outputJson(opts, {
               ok: true,
