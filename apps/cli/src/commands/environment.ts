@@ -329,18 +329,19 @@ export function registerEnvironmentCommands(
           limit,
           ...(offset === undefined ? {} : { offset }),
         });
-        if (outputJson(opts, rows)) return;
+        const page = {
+          count: rows.length,
+          limit,
+          noun: "environments",
+          offset,
+        };
+        if (outputJson(opts, rows)) return printListPageNotice(page);
         for (const env of rows) {
           console.log(
             `${env.id}  ${env.status}  ${env.environmentProviderId ?? "-"}  ${env.path ?? "-"}${env.heldBy === null ? "" : `  held by ${env.heldBy}`}${env.lifecycle.teardown?.message ? `  ${env.lifecycle.teardown.message}` : ""}`,
           );
         }
-        printListPageNotice({
-          count: rows.length,
-          limit,
-          noun: "environments",
-          offset,
-        });
+        printListPageNotice(page);
       }),
     );
 
