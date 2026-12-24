@@ -1835,7 +1835,9 @@ export function ThreadDetailPromptArea({
         isLoading: false,
         onChange: (reasoningLevel: ReasoningLevel) =>
           updateInlineQueuedMessage((current) =>
-            current ? { ...current, reasoningLevel } : current,
+            current
+              ? { ...current, reasoningLevel, reasoningLevelPicked: true }
+              : current,
           ),
       },
     };
