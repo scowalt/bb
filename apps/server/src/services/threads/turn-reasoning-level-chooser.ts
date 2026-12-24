@@ -1,6 +1,7 @@
 import {
   getThreadExecutionOverride,
   getThreadPluginMetadata,
+  type QueuedThreadMessageExecution,
   type QueuedThreadMessageRow,
 } from "@bb/db";
 import {
@@ -26,6 +27,7 @@ import { buildExecutionOptions } from "./thread-commands.js";
 import {
   buildExistingThreadExecutionInput,
   providerSupportsReasoningLevel,
+  type ExistingThreadExecutionInputRequest,
 } from "./thread-execution-plan.js";
 
 type TurnChooserDeps = Pick<AppDeps, "db" | "logger" | "providerRegistry">;
@@ -117,9 +119,35 @@ function isContextCommand(input: PromptInput[]): boolean {
 }
 
 function namedReasoningLevelSource(
-  payload: SendMessageRequest,
+  request: ExistingThreadExecutionInputRequest,
 ): ExecutionInputFieldSource | undefined {
-  return buildExistingThreadExecutionInput(payload).reasoningLevel?.source;
+  return buildExistingThreadExecutionInput(request).reasoningLevel?.source;
+}
+
+export function queuedExecutionInputSources(
+  request: ExistingThreadExecutionInputRequest,
+): QueuedThreadMessageRow["executionInputSources"] {
+  if (request.executionInputSources !== undefined) {
+    return request.executionInputSources;
+  }
+  return request.reasoningLevel === undefined
+    ? {}
+    : { reasoningLevel: "explicit" };
+}
+
+export function editedExecutionInputSources(
+  row: Pick<QueuedThreadMessageRow, "executionInputSources" | "reasoningLevel">,
+  requestedLevel: ReasoningLevel | undefined,
+): Pick<QueuedThreadMessageExecution, "executionInputSources"> {
+  if (requestedLevel === undefined || requestedLevel === row.reasoningLevel) {
+    return {};
+  }
+  return {
+    executionInputSources: {
+      ...row.executionInputSources,
+      reasoningLevel: "explicit",
+    },
+  };
 }
 
 interface ChooseForAttemptArgs {

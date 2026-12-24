@@ -50,6 +50,10 @@ import {
 } from "./thread-queued-messages.js";
 import { buildExecutionOptions } from "./thread-commands.js";
 import {
+  editedExecutionInputSources,
+  queuedExecutionInputSources,
+} from "./turn-reasoning-level-chooser.js";
+import {
   getActiveTurnId,
   isActiveTurnMainRunIdle,
   isManualCompactionActive,
@@ -226,6 +230,7 @@ export async function createQueuedMessageForThread(
           reasoningLevel: execution.reasoningLevel,
           permissionMode: execution.permissionMode,
           serviceTier: execution.serviceTier,
+          executionInputSources: queuedExecutionInputSources(payload),
           // An explicit "queue this" is a message waiting for the running turn
           // to end, which is exactly `thread-busy`. Naming it rather than
           // leaving the wait null keeps every row on one vocabulary, and the
@@ -319,6 +324,7 @@ export async function resolveQueuedMessageExecutionChange(
     permissionMode: resolved.permissionMode,
     reasoningLevel: resolved.reasoningLevel,
     serviceTier: resolved.serviceTier,
+    ...editedExecutionInputSources(row, request.reasoningLevel),
   };
 }
 

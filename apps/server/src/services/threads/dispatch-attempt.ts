@@ -76,6 +76,7 @@ import {
   chooseReasoningLevelForAttempt,
   chooseReasoningLevelForEditedMessage,
   logTurnReasoningLevelChange,
+  queuedExecutionInputSources,
   withTurnReasoningLevel,
 } from "./turn-reasoning-level-chooser.js";
 import {
@@ -525,7 +526,10 @@ async function runDispatchAttempt(
     payload: args.queuePayload,
     systemNotice,
     deliveryMode: run.deliveryMode,
-    executionInputSources,
+    executionInputSources:
+      args.executionDefaults === undefined
+        ? queuedExecutionInputSources(payload)
+        : executionInputSources,
     compactFirst: payload.compactFirst === true,
   };
 

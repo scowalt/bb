@@ -1,8 +1,10 @@
 import {
   getThreadExecutionOverride,
   getOwnerUserId,
+  listQueuedThreadMessages,
   patchThreadPluginMetadata,
   setDisabledProviderIds,
+  setQueuedThreadMessageGroupBoundary,
   setThreadExecutionOverride,
 } from "@bb/db";
 import { listEvents } from "@bb/db/testing";
@@ -25,6 +27,7 @@ import {
   type PluginHookInvocation,
 } from "../../src/services/plugins/plugin-hook-registry.js";
 import { createThreadFromRequest } from "../../src/services/threads/thread-create.js";
+import { runQueuedMessageDispatch } from "../../src/services/threads/queued-message-dispatch.js";
 import { editThreadMessage } from "../../src/services/threads/thread-edit-message.js";
 import { retryFailedTurn } from "../../src/services/threads/turn-retry.js";
 import { waitForQueuedCommand } from "../helpers/commands.js";
@@ -590,6 +593,186 @@ describe("the turn reasoning level chooser", () => {
       expect(
         requests.map((request) => [request.source, request.reasoningLevel]),
       ).toEqual([[null, "medium"]]);
+    });
+  });
+
+  async function queue(
+    harness: TestAppHarness,
+    threadId: string,
+    path: "send" | "queued-messages",
+    body: Record<string, unknown>,
+  ): Promise<void> {
+    if (path === "send") {
+      await expect(
+        send(harness, threadId, { ...body, mode: "queue-if-active" }),
+      ).resolves.toMatchObject({ delivery: "queued" });
+      return;
+    }
+    await post(harness, `/threads/${threadId}/queued-messages`, {
+      input: textInput("Queued follow up"),
+      ...body,
+    });
+  }
+
+  async function finishTurnAndDrain(
+    harness: TestAppHarness,
+    threadId: string,
+  ): Promise<void> {
+    moveThreadStatus(harness.deps, { move: "run.succeeded", threadId });
+    await runQueuedMessageDispatch(harness.deps, {
+      kind: "thread-ready",
+      threadId,
+    });
+  }
+
+  function seedBusyThread(harness: TestAppHarness, name: string) {
+    const fixture = seedRunnableThread(harness, name, { status: "active" });
+    startRunningTurn(harness, fixture);
+    return fixture;
+  }
+
+  async function editQueuedMessage(
+    harness: TestAppHarness,
+    threadId: string,
+    changes: Record<string, unknown>,
+  ): Promise<void> {
+    const [row] = listQueuedThreadMessages(harness.db, threadId);
+    if (row === undefined) throw new Error("Expected a queued message");
+    const response = await harness.app.request(
+      `/api/v1/threads/${threadId}/queued-messages/${row.id}`,
+      {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          expectedUpdatedAt: row.updatedAt,
+          model: row.model,
+          permissionMode: row.permissionMode,
+          reasoningLevel: row.reasoningLevel,
+          serviceTier: row.serviceTier,
+          ...changes,
+        }),
+      },
+    );
+    expect(response.status).toBe(200);
+  }
+
+  describe.each(["send", "queued-messages"] as const)(
+    "a message queued through %s",
+    (path) => {
+      it("is asked about when it is sent, not when it is queued, and runs at the new level", async () => {
+        await withTestHarness(async (harness) => {
+          const { thread } = seedBusyThread(harness, "queued-unnamed");
+          const requests = chooserAnswering("high");
+
+          await queue(harness, thread.id, path, {});
+          expect(requests).toEqual([]);
+
+          await finishTurnAndDrain(harness, thread.id);
+
+          expect(await commandedLevel(harness, thread.id)).toBe("high");
+          expect(
+            requests.map((request) => [request.source, request.reasoningLevel]),
+          ).toEqual([[null, "medium"]]);
+        });
+      });
+
+      it.each([
+        { name: "without executionInputSources", sources: undefined },
+        {
+          name: "as picked",
+          sources: { reasoningLevel: "explicit" as const },
+        },
+      ])("keeps a level named $name explicit", async ({ sources }) => {
+        await withTestHarness(async (harness) => {
+          const { thread } = seedBusyThread(harness, "queued-named");
+          const requests = chooserAnswering(null);
+
+          await queue(harness, thread.id, path, {
+            reasoningLevel: "low",
+            ...(sources ? { executionInputSources: sources } : {}),
+          });
+          await finishTurnAndDrain(harness, thread.id);
+
+          expect(await commandedLevel(harness, thread.id)).toBe("low");
+          expect(
+            requests.map((request) => [request.source, request.reasoningLevel]),
+          ).toEqual([["explicit", "low"]]);
+        });
+      });
+
+      it("does not take a level nobody picked for a named one", async () => {
+        await withTestHarness(async (harness) => {
+          const { thread } = seedBusyThread(harness, "queued-shown");
+          const requests = chooserAnswering(null);
+
+          await queue(harness, thread.id, path, {
+            reasoningLevel: "low",
+            executionInputSources: {},
+          });
+          await finishTurnAndDrain(harness, thread.id);
+
+          expect(await commandedLevel(harness, thread.id)).toBe("medium");
+          expect(requests.map((request) => request.source)).toEqual([null]);
+        });
+      });
+    },
+  );
+
+  it.each([
+    {
+      name: "edited to another level",
+      changes: { reasoningLevel: "low" },
+      source: "explicit",
+      level: "low",
+    },
+    {
+      name: "whose text alone was edited",
+      changes: { input: textInput("Reworded") },
+      source: null,
+      level: "medium",
+    },
+  ])(
+    "reports who named the level of a queued message $name",
+    async ({ changes, source, level }) => {
+      await withTestHarness(async (harness) => {
+        const { thread } = seedBusyThread(harness, "queued-edited");
+        const requests = chooserAnswering(null);
+        await queue(harness, thread.id, "queued-messages", {});
+
+        await editQueuedMessage(harness, thread.id, changes);
+        await finishTurnAndDrain(harness, thread.id);
+
+        expect(await commandedLevel(harness, thread.id)).toBe(level);
+        expect(
+          requests.map((request) => [request.source, request.reasoningLevel]),
+        ).toEqual([[source, level]]);
+      });
+    },
+  );
+
+  it("reports a group of queued messages as explicit when any of them named the level", async () => {
+    await withTestHarness(async (harness) => {
+      const { thread } = seedBusyThread(harness, "queued-group");
+      const requests = chooserAnswering(null);
+      await queue(harness, thread.id, "queued-messages", {});
+      await queue(harness, thread.id, "queued-messages", {
+        reasoningLevel: "medium",
+      });
+      const [first, second] = listQueuedThreadMessages(harness.db, thread.id);
+      expect(
+        setQueuedThreadMessageGroupBoundary({
+          db: harness.db,
+          expectedGroupedPrefixQueuedMessageIds: [first!.id, second!.id],
+          groupBoundaryQueuedMessageId: second!.id,
+          notifier: harness.hub,
+          threadId: thread.id,
+        }).kind,
+      ).toBe("updated");
+
+      await finishTurnAndDrain(harness, thread.id);
+
+      expect(await commandedLevel(harness, thread.id)).toBe("medium");
+      expect(requests.map((request) => request.source)).toEqual(["explicit"]);
     });
   });
 });
