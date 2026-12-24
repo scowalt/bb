@@ -4,7 +4,11 @@ import type {
 } from "@get-bb/plugin-sdk";
 import { validateNewThreadExecutionChoice } from "@get-bb/plugin-sdk/internal/host-policy";
 import type { ExecutionInputFieldSource } from "@bb/server-contract";
-import type { ThreadCreateServiceRequestInput } from "./thread-create-request.js";
+import { patchThreadPluginMetadata } from "@bb/db";
+import type {
+  ThreadCreateServiceRequest,
+  ThreadCreateServiceRequestInput,
+} from "./thread-create-request.js";
 import type { AppDeps } from "../../types.js";
 import {
   askExecutionChooser,
@@ -81,10 +85,15 @@ function buildChooserRequest(
   };
 }
 
+interface AppliedNewThreadExecutionChoice {
+  pluginId: string;
+  choice: NewThreadExecutionChoice;
+}
+
 async function chooseNewThreadExecution(
   deps: ChooserDeps,
   args: ChooseNewThreadExecutionArgs,
-): Promise<NewThreadExecutionChoice | null> {
+): Promise<AppliedNewThreadExecutionChoice | null> {
   const origin = args.input.origin;
   const bridge = pluginExecutionChooserBridge();
   const registration = bridge?.getChooser();
@@ -121,7 +130,7 @@ async function chooseNewThreadExecution(
     },
     "Applying the new-thread execution choice",
   );
-  return choice;
+  return { pluginId: registration.pluginId, choice };
 }
 
 function unusableChoiceReason(
@@ -207,6 +216,7 @@ function applyNewThreadExecutionChoice(
 
 export interface ResolvedThreadCreateExecutionInput {
   chooserApplied: boolean;
+  chooserMetadata: ThreadCreateServiceRequest["pluginMetadata"];
   input: ThreadCreateServiceRequestInput;
 }
 
@@ -214,11 +224,44 @@ export async function resolveThreadCreateExecutionInput(
   deps: ChooserDeps,
   args: ChooseNewThreadExecutionArgs,
 ): Promise<ResolvedThreadCreateExecutionInput> {
-  const choice = await chooseNewThreadExecution(deps, args);
-  return choice === null
-    ? { chooserApplied: false, input: args.input }
-    : {
-        chooserApplied: true,
-        input: applyNewThreadExecutionChoice(deps, args.input, choice),
-      };
+  const applied = await chooseNewThreadExecution(deps, args);
+  if (applied === null) {
+    return {
+      chooserApplied: false,
+      chooserMetadata: null,
+      input: args.input,
+    };
+  }
+  const { pluginId, choice } = applied;
+  return {
+    chooserApplied: true,
+    chooserMetadata:
+      choice.pluginMetadata === undefined
+        ? null
+        : { pluginId, metadata: choice.pluginMetadata },
+    input: applyNewThreadExecutionChoice(deps, args.input, choice),
+  };
+}
+
+export function storeChooserMetadata(
+  deps: Pick<AppDeps, "db" | "logger">,
+  threadId: string,
+  chooserMetadata: ThreadCreateServiceRequest["pluginMetadata"],
+): void {
+  if (chooserMetadata === null) {
+    return;
+  }
+  const { pluginId, metadata } = chooserMetadata;
+  const stored = patchThreadPluginMetadata(deps.db, {
+    threadId,
+    pluginId,
+    set: metadata,
+    remove: [],
+  });
+  if (!stored.ok) {
+    deps.logger.warn(
+      { pluginId, threadId },
+      "The new-thread execution choice's pluginMetadata did not fit on the thread",
+    );
+  }
 }

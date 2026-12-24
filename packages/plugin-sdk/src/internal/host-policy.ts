@@ -51,6 +51,7 @@ import {
 import {
   jsonValueSchema,
   normalizeProviderNativeRoots,
+  pluginMetadataSchema,
   providerNativeRootsInputSchema,
   providerNativeRootsSchema,
   type ProviderNativeRoots,
@@ -3856,6 +3857,7 @@ const newThreadExecutionChoiceSchema = z.object({
   model: z.string().min(1),
   reasoningLevel: z.string().min(1),
   reason: z.string(),
+  pluginMetadata: pluginMetadataSchema.optional(),
 });
 
 export function validateNewThreadExecutionChoice(

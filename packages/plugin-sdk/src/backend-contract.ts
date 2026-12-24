@@ -2218,6 +2218,12 @@ export interface NewThreadExecutionChoice {
   reasoningLevel: ReasoningLevel;
   /** One line saying why, for logs and diagnostics. */
   reason: string;
+  /**
+   * Stored as the chooser plugin's metadata on the created thread, as
+   * `pluginMetadata` on a spawn is, so the plugin can recognize the thread
+   * later. A key the spawn already set for the same plugin is overwritten.
+   */
+  pluginMetadata?: JsonObject;
 }
 
 /**

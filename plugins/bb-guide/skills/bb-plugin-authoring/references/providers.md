@@ -192,7 +192,9 @@ handoffs skip it. The `NewThreadExecutionRequest` has `projectId`, `hostId`
 and `sources` (`"explicit"` for a user's choice, `"client-preference"` for a
 remembered client default). Return a `NewThreadExecutionChoice`
 (`providerId`, `model`, `reasoningLevel`, `reason`) to replace what the request
-named, or `null` to leave the create alone. A choice that moves the thread to a
+named, or `null` to leave the create alone. A choice may also carry
+`pluginMetadata`, which bb stores as your plugin's metadata on the created
+thread. A choice that moves the thread to a
 provider other than the one the request named, or the request named none,
 drops the request's session options and service tier and lowers its permission
 mode to one the new provider supports.

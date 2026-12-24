@@ -82,7 +82,10 @@ import {
 import type { ThreadProvisionEnvironmentIntent } from "./thread-startup-store.js";
 import { resolveSystemProviderModels } from "../system/execution-options.js";
 import { createGitCheckoutInspector } from "../environments/provider-availability.js";
-import { resolveThreadCreateExecutionInput } from "./new-thread-execution-chooser.js";
+import {
+  resolveThreadCreateExecutionInput,
+  storeChooserMetadata,
+} from "./new-thread-execution-chooser.js";
 import {
   getEnvironmentProvider,
   listEnvironmentCompositions,
@@ -96,6 +99,7 @@ interface CreateProvisioningThreadArgs {
   fork: ThreadForkPoint | null;
   request: ThreadCreateServiceRequest;
   providerInput?: ThreadCreateServiceRequestInput["input"];
+  chooserMetadata: ThreadCreateServiceRequest["pluginMetadata"];
 }
 
 interface ResolveForkPointArgs {
@@ -576,6 +580,7 @@ async function createPendingThreadAndAttemptFirstDispatch(
   });
   let execution: Awaited<ReturnType<typeof buildExecutionOptions>>;
   try {
+    storeChooserMetadata(deps, thread.id, args.chooserMetadata);
     seedThreadSessionOptionSelections(deps, {
       thread,
       selections: args.request.sessionOptions ?? {},
@@ -853,11 +858,14 @@ export async function createThreadFromRequest(
   if (childHostId !== null) {
     await ensureHostSessionReadyForWork(deps, { hostId: childHostId });
   }
-  const { chooserApplied, input: executionInput } =
-    await resolveThreadCreateExecutionInput(deps, {
-      hostId: childHostId,
-      input: requestInput,
-    });
+  const {
+    chooserApplied,
+    chooserMetadata,
+    input: executionInput,
+  } = await resolveThreadCreateExecutionInput(deps, {
+    hostId: childHostId,
+    input: requestInput,
+  });
   const {
     defaultModel: inheritedDefaultModel,
     providerId,
@@ -986,6 +994,7 @@ export async function createThreadFromRequest(
       ? { providerInput: options.providerInput }
       : {}),
     request,
+    chooserMetadata,
   };
   const thread = await createPendingThreadAndAttemptFirstDispatch(deps, {
     ...createArgs,

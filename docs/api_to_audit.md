@@ -1477,7 +1477,9 @@ once, with the project, machine, origin, parent, and what the request named
 handoffs (`originKind` set), because a provider session cannot continue on
 another provider. A choice replaces the request's provider, model, and
 reasoning level and counts as explicit, so the defaults ladder never overrides
-it. When the choice moves the thread to a provider other than the one the
+it. A choice may carry `pluginMetadata`, which core stores as the chooser
+plugin's metadata on the created thread, merged with what a spawn by the same
+plugin set. When the choice moves the thread to a provider other than the one the
 request named, or the request named none, the request's session options and
 service tier are dropped and its permission mode is lowered to one the chosen
 provider supports. Core logs each applied choice and its reason.

@@ -2127,6 +2127,7 @@ describe("providers.experimental_chooseNewThreadExecution", () => {
         model: "claude-bridge/claude-opus-5-5",
         reasoningLevel: "high",
         reason: "Opus has the lower weekly pace",
+        pluginMetadata: { autopilotEffort: true },
       };
     });
 
@@ -2137,6 +2138,7 @@ describe("providers.experimental_chooseNewThreadExecution", () => {
       model: "claude-bridge/claude-opus-5-5",
       reasoningLevel: "high",
       reason: "Opus has the lower weekly pace",
+      pluginMetadata: { autopilotEffort: true },
     });
     expect(seen).toEqual([request]);
     expect(harness.registrations.newThreadExecutionChooser).not.toBeNull();
