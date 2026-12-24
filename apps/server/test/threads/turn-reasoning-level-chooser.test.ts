@@ -2,7 +2,6 @@ import {
   getThreadExecutionOverride,
   getOwnerUserId,
   listQueuedThreadMessages,
-  patchThreadPluginMetadata,
   setDisabledProviderIds,
   setQueuedThreadMessageGroupBoundary,
   setThreadExecutionOverride,
@@ -206,7 +205,6 @@ describe("the turn reasoning level chooser", () => {
           model: "gpt-5",
           reasoningLevel: "medium",
           source: null,
-          pluginMetadata: {},
         },
       ]);
       expect(info).toHaveBeenCalledWith(
@@ -258,30 +256,6 @@ describe("the turn reasoning level chooser", () => {
     });
   });
 
-  it("gives the chooser its own metadata on the thread and no other plugin's", async () => {
-    await withTestHarness(async (harness) => {
-      const { thread } = seedRunnableThread(harness, "metadata");
-      for (const [pluginId, set] of [
-        [PLUGIN_ID, { autopilotEffort: true }],
-        ["another-plugin", { secret: "theirs" }],
-      ] as const) {
-        patchThreadPluginMetadata(harness.db, {
-          threadId: thread.id,
-          pluginId,
-          set,
-          remove: [],
-        });
-      }
-      const requests = chooserAnswering(null);
-
-      await send(harness, thread.id);
-
-      expect(requests.map((request) => request.pluginMetadata)).toEqual([
-        { autopilotEffort: true },
-      ]);
-    });
-  });
-
   it.each([
     {
       name: "nothing named",
@@ -321,7 +295,7 @@ describe("the turn reasoning level chooser", () => {
         executionInputSources: { reasoningLevel: "client-preference" },
       },
       override: null,
-      source: "client-preference",
+      source: null,
       level: "low",
     },
     {
@@ -680,10 +654,6 @@ describe("the turn reasoning level chooser", () => {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           expectedUpdatedAt: row.updatedAt,
-          model: row.model,
-          permissionMode: row.permissionMode,
-          reasoningLevel: row.reasoningLevel,
-          serviceTier: row.serviceTier,
           ...changes,
         }),
       },
@@ -759,6 +729,12 @@ describe("the turn reasoning level chooser", () => {
       changes: { reasoningLevel: "low" },
       source: "explicit",
       level: "low",
+    },
+    {
+      name: "edited to the level it had",
+      changes: { reasoningLevel: "medium" },
+      source: "explicit",
+      level: "medium",
     },
     {
       name: "whose text alone was edited",

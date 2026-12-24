@@ -2,7 +2,6 @@ import type {
   EnvironmentRemoval,
   Environment,
   Host,
-  JsonObject,
   PermissionMode,
   PendingInteraction,
   Project,
@@ -2174,10 +2173,12 @@ export interface PluginProviders {
    * it). Core calls it before a message, or an edited message, starts a turn,
    * and again when it shows the level the next turn would use. It does not
    * call it for a thread's first message, a message that joins a running
-   * turn, a retry, or compaction. A returned level the thread's provider
-   * supports replaces the level of that turn and is what the turn records; a
-   * `null` answer, a throw, a call that outlasts 3 seconds, or an unsupported
-   * level leaves the level as it was. At most one chooser is registered
+   * turn, a retry, or compaction. A returned level replaces the level of that
+   * turn, and the turn records it with this plugin's id as
+   * `reasoningLevelChosenBy`. A `null` answer, a throw, a call that outlasts 3
+   * seconds, or a standard level the thread's provider does not list leaves
+   * the level as it was; any other string is accepted, as it is for a message.
+   * At most one chooser is registered
    * server-wide, with the same rules and errors as
    * `experimental_chooseNewThreadExecution`; the two are independent
    * registrations.
@@ -2218,12 +2219,6 @@ export interface NewThreadExecutionChoice {
   reasoningLevel: ReasoningLevel;
   /** One line saying why, for logs and diagnostics. */
   reason: string;
-  /**
-   * Stored as the chooser plugin's metadata on the created thread, as
-   * `pluginMetadata` on a spawn is, so the plugin can recognize the thread
-   * later. A key the spawn already set for the same plugin is overwritten.
-   */
-  pluginMetadata?: JsonObject;
 }
 
 /**
@@ -2248,11 +2243,11 @@ export interface TurnReasoningLevelRequest {
   reasoningLevel: ReasoningLevel;
   /**
    * `explicit` when the message or the thread's own setting names the level;
-   * null when it carries over from the thread's last turn.
+   * `chooser` when this plugin's chooser picked it, for the new thread or for
+   * an earlier turn, and nobody has named a level since; null for any other
+   * level.
    */
-  source: ExecutionInputFieldSource | null;
-  /** The chooser plugin's own metadata on the thread; empty when it has none. */
-  pluginMetadata: JsonObject;
+  source: "explicit" | "chooser" | null;
 }
 
 export interface TurnReasoningLevelChoice {

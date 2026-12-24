@@ -13,6 +13,7 @@ import { assertThreadCanCompact, attemptDispatch } from "./dispatch-attempt.js";
 import { assertThreadHostAcceptsWork } from "./thread-host-admission.js";
 import { runWithTurnTrace } from "../system/turn-trace.js";
 import { clearThreadContextOnRequest } from "./thread-context-clear.js";
+import { reasoningLevelNamedBy } from "./turn-reasoning-level-chooser.js";
 import { assertProviderAcceptsPromptActions } from "../providers/provider-plan-command.js";
 
 interface AcceptThreadSendRequestArgs {
@@ -33,7 +34,11 @@ export async function acceptThreadSendRequest(
   const { compactFirst, ...request } = args.payload;
   if (isStandaloneBuiltinClearCommand(request.input)) {
     if (compactFirst) throwInvalidCompactFirst("cannot clear the context");
-    await clearThreadContextOnRequest(deps, args.thread);
+    await clearThreadContextOnRequest(
+      deps,
+      args.thread,
+      reasoningLevelNamedBy(request),
+    );
     return { ok: true, delivery: "sent", messageSequence: null };
   }
 

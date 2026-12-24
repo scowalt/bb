@@ -82,10 +82,7 @@ import {
 import type { ThreadProvisionEnvironmentIntent } from "./thread-startup-store.js";
 import { resolveSystemProviderModels } from "../system/execution-options.js";
 import { createGitCheckoutInspector } from "../environments/provider-availability.js";
-import {
-  resolveThreadCreateExecutionInput,
-  storeChooserMetadata,
-} from "./new-thread-execution-chooser.js";
+import { resolveThreadCreateExecutionInput } from "./new-thread-execution-chooser.js";
 import {
   getEnvironmentProvider,
   listEnvironmentCompositions,
@@ -99,7 +96,7 @@ interface CreateProvisioningThreadArgs {
   fork: ThreadForkPoint | null;
   request: ThreadCreateServiceRequest;
   providerInput?: ThreadCreateServiceRequestInput["input"];
-  chooserMetadata: ThreadCreateServiceRequest["pluginMetadata"];
+  chosenReasoningLevel: PendingThreadStartContext["chosenReasoningLevel"];
 }
 
 interface ResolveForkPointArgs {
@@ -554,6 +551,9 @@ async function createPendingThreadAndAttemptFirstDispatch(
       : {}),
     startedOnBehalfOf: args.request.startedOnBehalfOf,
     titleProvided: Boolean(args.request.title),
+    ...(args.chosenReasoningLevel !== undefined
+      ? { chosenReasoningLevel: args.chosenReasoningLevel }
+      : {}),
   };
   const placementHostId = hostIdForEnvironmentIntent(
     deps,
@@ -580,7 +580,6 @@ async function createPendingThreadAndAttemptFirstDispatch(
   });
   let execution: Awaited<ReturnType<typeof buildExecutionOptions>>;
   try {
-    storeChooserMetadata(deps, thread.id, args.chooserMetadata);
     seedThreadSessionOptionSelections(deps, {
       thread,
       selections: args.request.sessionOptions ?? {},
@@ -860,7 +859,7 @@ export async function createThreadFromRequest(
   }
   const {
     chooserApplied,
-    chooserMetadata,
+    chosenReasoningLevel,
     input: executionInput,
   } = await resolveThreadCreateExecutionInput(deps, {
     hostId: childHostId,
@@ -994,7 +993,7 @@ export async function createThreadFromRequest(
       ? { providerInput: options.providerInput }
       : {}),
     request,
-    chooserMetadata,
+    chosenReasoningLevel,
   };
   const thread = await createPendingThreadAndAttemptFirstDispatch(deps, {
     ...createArgs,

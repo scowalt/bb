@@ -1,6 +1,7 @@
 import {
-  getThreadExecutionOverride,
-  getThreadPluginMetadata,
+  getThread,
+  setThreadExecutionOverride,
+  setThreadStartupContext,
   type QueuedThreadMessageExecution,
   type QueuedThreadMessageRow,
 } from "@bb/db";
@@ -16,6 +17,7 @@ import type {
   ExecutionInputFieldSource,
   SendMessageRequest,
 } from "@bb/server-contract";
+import type { TurnReasoningLevelRequest } from "@get-bb/plugin-sdk";
 import { validateTurnReasoningLevelChoice } from "@get-bb/plugin-sdk/internal/host-policy";
 import type { AppDeps } from "../../types.js";
 import { resolveEnvironmentHostId } from "../hosts/permission-ceiling.js";
@@ -23,7 +25,9 @@ import {
   askExecutionChooser,
   pluginExecutionChooserBridge,
 } from "../plugins/plugin-execution-chooser.js";
+import { readPendingThreadStartContext } from "./dispatch-attempt.js";
 import { buildExecutionOptions } from "./thread-commands.js";
+import { getLastExecutionOptions } from "./thread-events.js";
 import {
   buildExistingThreadExecutionInput,
   providerSupportsReasoningLevel,
@@ -32,43 +36,86 @@ import {
 
 type TurnChooserDeps = Pick<AppDeps, "db" | "logger" | "providerRegistry">;
 
-export interface TurnReasoningLevelChange {
-  pluginId: string;
+interface TurnReasoningLevelChange {
   model: string;
   from: ReasoningLevel;
-  to: ReasoningLevel;
   reason: string;
 }
 
-interface AskTurnReasoningLevelArgs {
+export interface TurnReasoningLevel {
+  reasoningLevel: ReasoningLevel;
+  chosenBy: string | null;
+  change: TurnReasoningLevelChange | null;
+}
+
+interface TurnLevelArgs {
   thread: Thread;
   execution: Pick<ResolvedThreadExecutionOptions, "model" | "reasoningLevel">;
-  namedSources: readonly (ExecutionInputFieldSource | undefined)[];
+  messageSource: ExecutionInputFieldSource | undefined;
 }
 
-function turnReasoningLevelSource(
-  deps: TurnChooserDeps,
-  args: AskTurnReasoningLevelArgs,
-): ExecutionInputFieldSource | null {
-  const override = getThreadExecutionOverride(deps.db, args.thread.id);
-  if (override !== null && override.reasoningLevelOverride !== null) {
-    return "explicit";
+function hasReasoningLevelOverride(
+  deps: Pick<AppDeps, "db">,
+  threadId: string,
+): boolean {
+  return (
+    (getThread(deps.db, threadId)?.reasoningLevelOverride ?? null) !== null
+  );
+}
+
+export function carriedReasoningLevelChooser(
+  deps: Pick<AppDeps, "db">,
+  thread: Pick<Thread, "id" | "status">,
+  reasoningLevel: ReasoningLevel,
+): string | null {
+  if (hasReasoningLevelOverride(deps, thread.id)) {
+    return null;
   }
-  return args.namedSources.includes("explicit")
-    ? "explicit"
-    : (args.namedSources[0] ?? null);
+  if (thread.status !== "pending") {
+    return (
+      getLastExecutionOptions(deps, thread.id)?.reasoningLevelChosenBy ?? null
+    );
+  }
+  const chosen = readPendingThreadStartContext(
+    deps,
+    thread.id,
+  )?.chosenReasoningLevel;
+  return chosen?.reasoningLevel === reasoningLevel ? chosen.pluginId : null;
 }
 
-async function askTurnReasoningLevel(
+function levelWithoutAsking(
   deps: TurnChooserDeps,
-  args: AskTurnReasoningLevelArgs,
-): Promise<TurnReasoningLevelChange | null> {
+  { execution, messageSource, thread }: TurnLevelArgs,
+): TurnReasoningLevel {
+  const { reasoningLevel } = execution;
+  return {
+    reasoningLevel,
+    chosenBy:
+      messageSource === undefined
+        ? carriedReasoningLevelChooser(deps, thread, reasoningLevel)
+        : null,
+    change: null,
+  };
+}
+
+async function chooseTurnLevel(
+  deps: TurnChooserDeps,
+  args: TurnLevelArgs,
+): Promise<TurnReasoningLevel> {
+  const { execution, messageSource, thread } = args;
+  const unasked = levelWithoutAsking(deps, args);
   const bridge = pluginExecutionChooserBridge();
   const registration = bridge?.getTurnReasoningLevelChooser();
   if (bridge === undefined || registration === undefined) {
-    return null;
+    return unasked;
   }
-  const { thread, execution } = args;
+  const { pluginId } = registration;
+  const source: TurnReasoningLevelRequest["source"] =
+    messageSource === "explicit" || hasReasoningLevelOverride(deps, thread.id)
+      ? "explicit"
+      : unasked.chosenBy === pluginId
+        ? "chooser"
+        : null;
   const choice = await askExecutionChooser({
     bridge,
     logger: deps.logger,
@@ -80,12 +127,7 @@ async function askTurnReasoningLevel(
       providerId: thread.providerId,
       model: execution.model,
       reasoningLevel: execution.reasoningLevel,
-      source: turnReasoningLevelSource(deps, args),
-      pluginMetadata: getThreadPluginMetadata(
-        deps.db,
-        thread.id,
-        registration.pluginId,
-      ).metadata,
+      source,
     },
     validate: validateTurnReasoningLevelChoice,
     refusalReason: (proposed) =>
@@ -99,15 +141,20 @@ async function askTurnReasoningLevel(
     label: "turn reasoning level chooser",
     fallback: "keeping the turn's reasoning level",
   });
-  if (choice === null || choice.reasoningLevel === execution.reasoningLevel) {
-    return null;
+  if (choice === null) {
+    return unasked;
   }
   return {
-    pluginId: registration.pluginId,
-    model: execution.model,
-    from: execution.reasoningLevel,
-    to: choice.reasoningLevel,
-    reason: choice.reason,
+    reasoningLevel: choice.reasoningLevel,
+    chosenBy: pluginId,
+    change:
+      choice.reasoningLevel === execution.reasoningLevel
+        ? null
+        : {
+            model: execution.model,
+            from: execution.reasoningLevel,
+            reason: choice.reason,
+          },
   };
 }
 
@@ -118,28 +165,33 @@ function isContextCommand(input: PromptInput[]): boolean {
   );
 }
 
-function namedReasoningLevelSource(
+function messageLevelSource(
   request: ExistingThreadExecutionInputRequest,
 ): ExecutionInputFieldSource | undefined {
   return buildExistingThreadExecutionInput(request).reasoningLevel?.source;
 }
 
 export function queuedExecutionInputSources(
+  deps: Pick<AppDeps, "db">,
+  threadId: string,
   request: ExistingThreadExecutionInputRequest,
 ): QueuedThreadMessageRow["executionInputSources"] {
-  if (request.executionInputSources !== undefined) {
-    return request.executionInputSources;
-  }
-  return request.reasoningLevel === undefined
-    ? {}
-    : { reasoningLevel: "explicit" };
+  const sources =
+    request.executionInputSources ??
+    (request.reasoningLevel === undefined
+      ? {}
+      : { reasoningLevel: "explicit" as const });
+  return sources.reasoningLevel === undefined &&
+    hasReasoningLevelOverride(deps, threadId)
+    ? { ...sources, reasoningLevel: "explicit" }
+    : sources;
 }
 
 export function editedExecutionInputSources(
-  row: Pick<QueuedThreadMessageRow, "executionInputSources" | "reasoningLevel">,
+  row: Pick<QueuedThreadMessageRow, "executionInputSources">,
   requestedLevel: ReasoningLevel | undefined,
 ): Pick<QueuedThreadMessageExecution, "executionInputSources"> {
-  if (requestedLevel === undefined || requestedLevel === row.reasoningLevel) {
+  if (requestedLevel === undefined) {
     return {};
   }
   return {
@@ -150,84 +202,151 @@ export function editedExecutionInputSources(
   };
 }
 
-interface ChooseForAttemptArgs {
+export function forgetChosenReasoningLevel(
+  deps: Pick<AppDeps, "db">,
+  threadId: string,
+): void {
+  const startContext = readPendingThreadStartContext(deps, threadId);
+  if (startContext?.chosenReasoningLevel === undefined) {
+    return;
+  }
+  const { chosenReasoningLevel: _forgotten, ...context } = startContext;
+  setThreadStartupContext(deps.db, {
+    threadId,
+    startupContext: JSON.stringify({ kind: "pending", ...context }),
+  });
+}
+
+export function keepReasoningLevelNamedOnClear(
+  deps: Pick<AppDeps, "db" | "providerRegistry">,
+  thread: Pick<Thread, "id" | "providerId" | "status">,
+  named: ReasoningLevel | null,
+): void {
+  if (
+    named === null ||
+    carriedReasoningLevelChooser(deps, thread, named) === null ||
+    !providerSupportsReasoningLevel(
+      deps.providerRegistry,
+      thread.providerId,
+      named,
+    )
+  ) {
+    return;
+  }
+  setThreadExecutionOverride(deps.db, {
+    threadId: thread.id,
+    reasoningLevelOverride: named,
+  });
+}
+
+export function reasoningLevelNamedBy(
+  request: ExistingThreadExecutionInputRequest,
+): ReasoningLevel | null {
+  return (
+    buildExistingThreadExecutionInput(request).reasoningLevel?.value ?? null
+  );
+}
+
+interface AttemptLevelArgs {
   thread: Thread;
   payload: SendMessageRequest;
   execution: ResolvedThreadExecutionOptions;
   queuedRows: readonly QueuedThreadMessageRow[] | null;
+  creating: boolean;
   firstDispatch: boolean;
   retrying: boolean;
   sendNow: boolean;
 }
 
-export async function chooseReasoningLevelForAttempt(
-  deps: TurnChooserDeps,
-  args: ChooseForAttemptArgs,
-): Promise<TurnReasoningLevelChange | null> {
+function isQueuedByCreation(
+  row: Pick<QueuedThreadMessageRow, "executionInputSources">,
+): boolean {
+  return row.executionInputSources.providerId !== undefined;
+}
+
+function attemptLevelSource(
+  args: AttemptLevelArgs,
+): ExecutionInputFieldSource | undefined {
   const { payload, queuedRows, thread } = args;
+  if (queuedRows === null) {
+    return args.creating || args.retrying
+      ? undefined
+      : messageLevelSource(payload);
+  }
+  const sources = queuedRows
+    .filter((row) => thread.status !== "pending" || !isQueuedByCreation(row))
+    .map((row) => row.executionInputSources.reasoningLevel);
+  return sources.includes("explicit")
+    ? "explicit"
+    : sources.find((source) => source !== undefined);
+}
+
+export async function reasoningLevelForAttempt(
+  deps: TurnChooserDeps,
+  args: AttemptLevelArgs,
+): Promise<TurnReasoningLevel> {
+  const { execution, payload, thread } = args;
+  const level: TurnLevelArgs = {
+    thread,
+    execution,
+    messageSource: attemptLevelSource(args),
+  };
   const startsATurnNow =
     (thread.status === "idle" || thread.status === "error") &&
     !args.firstDispatch &&
     !args.retrying &&
     payload.compactFirst !== true &&
     (args.sendNow || (payload.sendAt ?? 0) <= Date.now());
-  if (!startsATurnNow || isContextCommand(payload.input)) {
-    return null;
-  }
-  return askTurnReasoningLevel(deps, {
-    thread,
-    execution: args.execution,
-    namedSources:
-      queuedRows === null
-        ? [namedReasoningLevelSource(payload)]
-        : queuedRows.map((row) => row.executionInputSources.reasoningLevel),
-  });
+  return startsATurnNow && !isContextCommand(payload.input)
+    ? chooseTurnLevel(deps, level)
+    : levelWithoutAsking(deps, level);
 }
 
-export async function chooseReasoningLevelForEditedMessage(
+export async function reasoningLevelForEditedMessage(
   deps: TurnChooserDeps & Pick<AppDeps, "hub">,
   args: { thread: Thread; payload: SendMessageRequest },
-): Promise<TurnReasoningLevelChange | null> {
+): Promise<TurnReasoningLevel> {
   const { payload, thread } = args;
-  if (isContextCommand(payload.input)) {
-    return null;
-  }
-  return askTurnReasoningLevel(deps, {
+  const level: TurnLevelArgs = {
     thread,
     execution: await buildExecutionOptions(deps, payload, {
       threadId: thread.id,
     }),
-    namedSources: [namedReasoningLevelSource(payload)],
-  });
+    messageSource: messageLevelSource(payload),
+  };
+  return isContextCommand(payload.input)
+    ? levelWithoutAsking(deps, level)
+    : chooseTurnLevel(deps, level);
 }
 
-export function withTurnReasoningLevel<
-  TExecution extends { reasoningLevel: ReasoningLevel },
->(execution: TExecution, change: TurnReasoningLevelChange | null): TExecution {
-  return change === null
-    ? execution
-    : { ...execution, reasoningLevel: change.to };
+export function withTurnReasoningLevel(
+  execution: ResolvedThreadExecutionOptions,
+  level: TurnReasoningLevel,
+): ResolvedThreadExecutionOptions {
+  const { reasoningLevelChosenBy: _carried, ...rest } = execution;
+  return {
+    ...rest,
+    reasoningLevel: level.reasoningLevel,
+    ...(level.chosenBy === null
+      ? {}
+      : { reasoningLevelChosenBy: level.chosenBy }),
+  };
 }
 
-export async function previewTurnReasoningLevel<
-  TExecution extends Pick<
-    ResolvedThreadExecutionOptions,
-    "model" | "reasoningLevel"
-  >,
->(
+export async function previewTurnReasoningLevel(
   deps: TurnChooserDeps,
   thread: Thread,
-  execution: TExecution,
-): Promise<TExecution> {
+  execution: ResolvedThreadExecutionOptions,
+): Promise<ResolvedThreadExecutionOptions> {
   if (thread.status === "pending") {
     return execution;
   }
   return withTurnReasoningLevel(
     execution,
-    await askTurnReasoningLevel(deps, {
+    await chooseTurnLevel(deps, {
       thread,
       execution,
-      namedSources: [],
+      messageSource: undefined,
     }),
   );
 }
@@ -235,20 +354,20 @@ export async function previewTurnReasoningLevel<
 export function logTurnReasoningLevelChange(
   deps: Pick<AppDeps, "logger">,
   thread: Pick<Thread, "id" | "providerId">,
-  change: TurnReasoningLevelChange | null,
+  { change, chosenBy, reasoningLevel }: TurnReasoningLevel,
 ): void {
   if (change === null) {
     return;
   }
-  const { pluginId, model, from, to, reason } = change;
+  const { model, from, reason } = change;
   deps.logger.info(
     {
-      pluginId,
+      pluginId: chosenBy,
       threadId: thread.id,
       providerId: thread.providerId,
       model,
       from,
-      to,
+      to: reasoningLevel,
       reason,
     },
     "Applying the turn reasoning level choice",

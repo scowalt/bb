@@ -29,6 +29,7 @@ import {
 import { getLastExecutionOptions } from "./thread-events.js";
 import { toThreadQueuedMessage } from "./thread-queued-messages.js";
 import { getSupportedReasoningLevelsForProvider } from "./thread-reasoning-policy.js";
+import { carriedReasoningLevelChooser } from "./turn-reasoning-level-chooser.js";
 
 interface ExecutionPlanFieldInput<TValue> {
   source: CallerExecutionInputSource;
@@ -369,12 +370,17 @@ export async function resolveExistingThreadExecutionPlan(
       })
     : DEFAULT_SERVICE_TIER;
 
+  const reasoningLevelChosenBy =
+    args.input.reasoningLevel === undefined
+      ? carriedReasoningLevelChooser(deps, thread, reasoningLevel)
+      : null;
   const resolvedExecution = {
     model,
     permissionMode,
     reasoningLevel,
     serviceTier,
     source: args.executionSource,
+    ...(reasoningLevelChosenBy === null ? {} : { reasoningLevelChosenBy }),
   };
   return {
     resolvedExecution,

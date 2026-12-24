@@ -2127,7 +2127,6 @@ describe("providers.experimental_chooseNewThreadExecution", () => {
         model: "claude-bridge/claude-opus-5-5",
         reasoningLevel: "high",
         reason: "Opus has the lower weekly pace",
-        pluginMetadata: { autopilotEffort: true },
       };
     });
 
@@ -2138,7 +2137,6 @@ describe("providers.experimental_chooseNewThreadExecution", () => {
       model: "claude-bridge/claude-opus-5-5",
       reasoningLevel: "high",
       reason: "Opus has the lower weekly pace",
-      pluginMetadata: { autopilotEffort: true },
     });
     expect(seen).toEqual([request]);
     expect(harness.registrations.newThreadExecutionChooser).not.toBeNull();
@@ -2207,8 +2205,7 @@ describe("providers.experimental_chooseTurnReasoningLevel", () => {
     providerId: "codex",
     model: "gpt-5",
     reasoningLevel: "high",
-    source: null,
-    pluginMetadata: { autopilotEffort: true },
+    source: "chooser" as const,
   };
 
   it("answers with the registered chooser's validated choice", async () => {

@@ -38,7 +38,7 @@ import {
 import { recoverThreadModelOverride } from "./thread-execution-override.js";
 import {
   withTurnReasoningLevel,
-  type TurnReasoningLevelChange,
+  type TurnReasoningLevel,
 } from "./turn-reasoning-level-chooser.js";
 import {
   ensureThreadCanStartRequest,
@@ -114,7 +114,7 @@ interface SendThreadMessageArgs {
   systemNotice?: QueuedMessageSystemNotice;
   thread: Thread;
   trigger: SendThreadMessageTrigger;
-  levelChange?: TurnReasoningLevelChange | null;
+  turnLevel?: TurnReasoningLevel;
 }
 
 interface ResolveMessageSenderArgs {
@@ -518,6 +518,10 @@ export async function sendThreadMessage(
         ? { beforeCommitInTransaction: args.beforeAppendInTransaction }
         : {}),
       environment: args.environment,
+      namedReasoningLevel:
+        args.turnLevel?.chosenBy === null
+          ? args.turnLevel.reasoningLevel
+          : null,
       thread: args.thread,
     });
     return null;
@@ -636,10 +640,13 @@ async function sendThreadMessageWithoutContextClear(
       thread,
     });
   }
-  const execution = withTurnReasoningLevel(
-    await buildExecutionOptions(deps, payload, { threadId: thread.id }),
-    args.levelChange ?? null,
-  );
+  const resolvedExecution = await buildExecutionOptions(deps, payload, {
+    threadId: thread.id,
+  });
+  const execution =
+    args.turnLevel === undefined
+      ? resolvedExecution
+      : withTurnReasoningLevel(resolvedExecution, args.turnLevel);
 
   const permissionEscalation = resolvePermissionEscalation({
     initiator,

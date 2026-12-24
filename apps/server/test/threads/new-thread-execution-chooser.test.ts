@@ -1,7 +1,6 @@
 import {
   getOwnerUserId,
   getProjectExecutionDefaults,
-  getThreadPluginMetadata,
   setDisabledProviderIds,
 } from "@bb/db";
 import type {
@@ -545,67 +544,6 @@ describe("the new-thread execution chooser at thread create", () => {
         expect(first?.providerId).toBe("codex");
         expect(second).toEqual(first);
       });
-    });
-  });
-
-  it.each([
-    {
-      name: "a composer thread",
-      spawn: {},
-      expected: { autopilotEffort: true },
-    },
-    {
-      name: "a spawn by the same plugin with its own metadata",
-      spawn: {
-        origin: "plugin",
-        originPluginId: "usage-pace",
-        pluginMetadata: { ticket: "T-1" },
-      },
-      expected: { ticket: "T-1", autopilotEffort: true },
-    },
-  ] as const)(
-    "stores the choice's pluginMetadata under the chooser's plugin for $name",
-    async ({ spawn, expected }) => {
-      await withTestHarness(async (harness) => {
-        const fixture = await seedWorkspace(harness, "chooser-metadata");
-        installChooser(() => ({
-          ...OPUS_CHOICE,
-          pluginMetadata: { autopilotEffort: true },
-        }));
-
-        const { thread } = await createAndStart(harness, fixture, {
-          ...composerThread,
-          ...spawn,
-        });
-
-        expect(
-          getThreadPluginMetadata(harness.db, thread.id, "usage-pace").metadata,
-        ).toEqual(expected);
-      });
-    },
-  );
-
-  it("keeps another plugin's spawn metadata apart from the choice's", async () => {
-    await withTestHarness(async (harness) => {
-      const fixture = await seedWorkspace(harness, "chooser-metadata-other");
-      installChooser(() => ({
-        ...OPUS_CHOICE,
-        pluginMetadata: { autopilotEffort: true },
-      }));
-
-      const { thread } = await createAndStart(harness, fixture, {
-        ...composerThread,
-        origin: "plugin",
-        originPluginId: "magic-compose",
-        pluginMetadata: { ticket: "T-1" },
-      });
-
-      expect(
-        ["usage-pace", "magic-compose"].map(
-          (pluginId) =>
-            getThreadPluginMetadata(harness.db, thread.id, pluginId).metadata,
-        ),
-      ).toEqual([{ autopilotEffort: true }, { ticket: "T-1" }]);
     });
   });
 });

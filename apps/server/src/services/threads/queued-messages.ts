@@ -230,7 +230,11 @@ export async function createQueuedMessageForThread(
           reasoningLevel: execution.reasoningLevel,
           permissionMode: execution.permissionMode,
           serviceTier: execution.serviceTier,
-          executionInputSources: queuedExecutionInputSources(payload),
+          executionInputSources: queuedExecutionInputSources(
+            deps,
+            thread.id,
+            payload,
+          ),
           // An explicit "queue this" is a message waiting for the running turn
           // to end, which is exactly `thread-busy`. Naming it rather than
           // leaving the wait null keeps every row on one vocabulary, and the

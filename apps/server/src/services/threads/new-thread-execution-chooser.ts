@@ -4,11 +4,8 @@ import type {
 } from "@get-bb/plugin-sdk";
 import { validateNewThreadExecutionChoice } from "@get-bb/plugin-sdk/internal/host-policy";
 import type { ExecutionInputFieldSource } from "@bb/server-contract";
-import { patchThreadPluginMetadata } from "@bb/db";
-import type {
-  ThreadCreateServiceRequest,
-  ThreadCreateServiceRequestInput,
-} from "./thread-create-request.js";
+import type { PendingThreadStartContext } from "./dispatch-attempt.js";
+import type { ThreadCreateServiceRequestInput } from "./thread-create-request.js";
 import type { AppDeps } from "../../types.js";
 import {
   askExecutionChooser,
@@ -216,7 +213,7 @@ function applyNewThreadExecutionChoice(
 
 export interface ResolvedThreadCreateExecutionInput {
   chooserApplied: boolean;
-  chooserMetadata: ThreadCreateServiceRequest["pluginMetadata"];
+  chosenReasoningLevel?: PendingThreadStartContext["chosenReasoningLevel"];
   input: ThreadCreateServiceRequestInput;
 }
 
@@ -226,42 +223,23 @@ export async function resolveThreadCreateExecutionInput(
 ): Promise<ResolvedThreadCreateExecutionInput> {
   const applied = await chooseNewThreadExecution(deps, args);
   if (applied === null) {
-    return {
-      chooserApplied: false,
-      chooserMetadata: null,
-      input: args.input,
-    };
+    return { chooserApplied: false, input: args.input };
   }
   const { pluginId, choice } = applied;
+  const { input } = args;
+  const levelWasNamed =
+    namedExecutionValue(input, "reasoningLevel", input.reasoningLevel)
+      .source === "explicit";
   return {
     chooserApplied: true,
-    chooserMetadata:
-      choice.pluginMetadata === undefined
-        ? null
-        : { pluginId, metadata: choice.pluginMetadata },
-    input: applyNewThreadExecutionChoice(deps, args.input, choice),
+    ...(levelWasNamed
+      ? {}
+      : {
+          chosenReasoningLevel: {
+            pluginId,
+            reasoningLevel: choice.reasoningLevel,
+          },
+        }),
+    input: applyNewThreadExecutionChoice(deps, input, choice),
   };
-}
-
-export function storeChooserMetadata(
-  deps: Pick<AppDeps, "db" | "logger">,
-  threadId: string,
-  chooserMetadata: ThreadCreateServiceRequest["pluginMetadata"],
-): void {
-  if (chooserMetadata === null) {
-    return;
-  }
-  const { pluginId, metadata } = chooserMetadata;
-  const stored = patchThreadPluginMetadata(deps.db, {
-    threadId,
-    pluginId,
-    set: metadata,
-    remove: [],
-  });
-  if (!stored.ok) {
-    deps.logger.warn(
-      { pluginId, threadId },
-      "The new-thread execution choice's pluginMetadata did not fit on the thread",
-    );
-  }
 }
