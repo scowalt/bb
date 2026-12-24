@@ -73,6 +73,12 @@ import {
 } from "./server-placed-thread.js";
 import { buildExecutionOptions } from "./thread-commands.js";
 import {
+  chooseReasoningLevelForAttempt,
+  chooseReasoningLevelForEditedMessage,
+  logTurnReasoningLevelChange,
+  withTurnReasoningLevel,
+} from "./turn-reasoning-level-chooser.js";
+import {
   getActiveTurnId,
   isActiveTurnMainRunIdle,
   isManualCompactionActive,
@@ -353,8 +359,16 @@ async function runOperationDispatch(
   args: DispatchAttemptArgs,
   source: Extract<DispatchAttemptSource, { kind: "operation" }>,
 ): Promise<DispatchAttemptOutcome> {
+  const levelChange =
+    source.historyReplacement === undefined
+      ? null
+      : await chooseReasoningLevelForEditedMessage(deps, {
+          thread: args.thread,
+          payload: args.payload,
+        });
   const messageSequence = await sendThreadMessage(deps, {
     environment: source.environment,
+    levelChange,
     originPluginId: args.originPluginId,
     payload: args.payload,
     senderUserId: args.senderUserId,
@@ -367,6 +381,7 @@ async function runOperationDispatch(
       ? { historyReplacement: source.historyReplacement }
       : {}),
   });
+  logTurnReasoningLevelChange(deps, args.thread, levelChange);
   return { kind: "dispatched", messageSequence };
 }
 
@@ -484,6 +499,16 @@ async function runDispatchAttempt(
   );
   const executionInputSources =
     claimed?.[0]?.executionInputSources ?? payload.executionInputSources ?? {};
+  const levelChange = await chooseReasoningLevelForAttempt(deps, {
+    thread,
+    payload,
+    execution,
+    queuedRows: claimed,
+    firstDispatch,
+    retrying: args.retryOf !== undefined,
+    sendNow,
+  });
+  const turnExecution = withTurnReasoningLevel(execution, levelChange);
   const { compactFirst: _compactFirst, ...messagePayload } = payload;
   const resolvedPayload = resolveExecutionIntoPayload(
     messagePayload,
@@ -738,7 +763,7 @@ async function runDispatchAttempt(
       requestedExecution: {
         providerId: thread.providerId,
         model: execution.model,
-        reasoningLevel: execution.reasoningLevel,
+        reasoningLevel: turnExecution.reasoningLevel,
         serviceTier: execution.serviceTier,
         permissionMode: execution.permissionMode,
       },
@@ -823,7 +848,7 @@ async function runDispatchAttempt(
             )({ tx });
           }
         },
-        execution,
+        execution: turnExecution,
         input,
         originPluginId: args.originPluginId,
         ...(args.retryOf !== undefined ? { retryOf: args.retryOf } : {}),
@@ -857,6 +882,7 @@ async function runDispatchAttempt(
     if (claimed !== null) {
       settleQueueRowDispatched({ rows: claimed });
     }
+    logTurnReasoningLevelChange(deps, thread, levelChange);
     return { kind: "dispatched", messageSequence };
   }
 
@@ -882,6 +908,7 @@ async function runDispatchAttempt(
   try {
     messageSequence = await sendThreadMessage(deps, {
       environment,
+      levelChange,
       originPluginId: args.originPluginId,
       payload: resolvedPayload,
       senderUserId: args.senderUserId,
@@ -917,6 +944,7 @@ async function runDispatchAttempt(
   if (claimed !== null) {
     settleQueueRowDispatched({ rows: claimed });
   }
+  logTurnReasoningLevelChange(deps, thread, levelChange);
   return { kind: "dispatched", messageSequence };
 }
 
