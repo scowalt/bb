@@ -209,6 +209,29 @@ export function withTurnReasoningLevel<
     : { ...execution, reasoningLevel: change.to };
 }
 
+export async function previewTurnReasoningLevel<
+  TExecution extends Pick<
+    ResolvedThreadExecutionOptions,
+    "model" | "reasoningLevel"
+  >,
+>(
+  deps: TurnChooserDeps,
+  thread: Thread,
+  execution: TExecution,
+): Promise<TExecution> {
+  if (thread.status === "pending") {
+    return execution;
+  }
+  return withTurnReasoningLevel(
+    execution,
+    await askTurnReasoningLevel(deps, {
+      thread,
+      execution,
+      namedSources: [],
+    }),
+  );
+}
+
 export function logTurnReasoningLevelChange(
   deps: Pick<AppDeps, "logger">,
   thread: Pick<Thread, "id" | "providerId">,

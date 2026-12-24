@@ -775,4 +775,78 @@ describe("the turn reasoning level chooser", () => {
       expect(requests.map((request) => request.source)).toEqual(["explicit"]);
     });
   });
+
+  async function defaultLevel(
+    harness: TestAppHarness,
+    threadId: string,
+  ): Promise<unknown> {
+    const response = await harness.app.request(
+      `/api/v1/threads/${threadId}/default-execution-options`,
+    );
+    expect(response.status).toBe(200);
+    const options = (await response.json()) as { reasoningLevel?: unknown };
+    return options.reasoningLevel;
+  }
+
+  it.each([
+    { override: null, source: null, level: "medium" },
+    { override: "low", source: "explicit", level: "low" },
+  ])(
+    "shows its level as the next turn's default, asked with source $source, without logging a turn",
+    async ({ override, source, level }) => {
+      await withTestHarness(async (harness) => {
+        const { thread } = seedRunnableThread(harness, "preview");
+        if (override !== null) {
+          setThreadExecutionOverride(harness.db, {
+            threadId: thread.id,
+            reasoningLevelOverride: override,
+          });
+        }
+        const requests = chooserAnswering("high");
+        const info = vi.spyOn(harness.deps.logger, "info");
+
+        await expect(defaultLevel(harness, thread.id)).resolves.toBe("high");
+
+        expect(
+          requests.map((request) => [request.source, request.reasoningLevel]),
+        ).toEqual([[source, level]]);
+        expect(info).not.toHaveBeenCalledWith(
+          expect.anything(),
+          "Applying the turn reasoning level choice",
+        );
+      });
+    },
+  );
+
+  it("is not asked for the default of a thread whose first message is still waiting", async () => {
+    await withTestHarness(async (harness) => {
+      const { thread } = seedRunnableThread(harness, "preview-pending", {
+        status: "pending",
+      });
+      const requests = chooserAnswering("high");
+
+      await expect(defaultLevel(harness, thread.id)).resolves.toBe("medium");
+
+      await expectOnlyAPlainFollowUpToBeAsked(harness, requests);
+    });
+  });
+
+  it("forks a thread at the level its next turn would use", async () => {
+    await withTestHarness(async (harness) => {
+      const fixture = seedRunnableThread(harness, "fork");
+      startRunningTurn(harness, fixture);
+      const requests = chooserAnswering("high");
+
+      const fork = await post(harness, "/threads/fork", {
+        sourceThreadId: fixture.thread.id,
+        input: textInput("Continue"),
+      });
+
+      expect(await commandedLevel(harness, String(fork.id))).toBe("high");
+      expect(recordedLevels(harness, String(fork.id)).at(-1)).toBe("high");
+      expect(requests.map((request) => request.threadId)).toEqual([
+        fixture.thread.id,
+      ]);
+    });
+  });
 });
