@@ -721,7 +721,10 @@
     "area": "bb.providers",
     "disposition": "review",
     "availability": "unmapped",
-    "entries": ["method bb.providers.experimental_chooseNewThreadExecution"]
+    "entries": [
+      "method bb.providers.experimental_chooseNewThreadExecution",
+      "method bb.providers.experimental_chooseTurnReasoningLevel"
+    ]
   },
   {
     "area": "Observed producers",
@@ -1425,6 +1428,7 @@
       "member .#PluginProviderDeclaration.deriveProviderOptions",
       "member .#PluginProviderDeclaration.experimental_serverBridge",
       "member .#PluginProviders.experimental_chooseNewThreadExecution",
+      "member .#PluginProviders.experimental_chooseTurnReasoningLevel",
       "member .#PluginRealtime.publish",
       "member .#PluginRpc.experimental_invalidate",
       "member .#PluginRpc.experimental_invalidateAll",
@@ -2092,6 +2096,9 @@
       "type .#ThreadChatProps",
       "type .#ThreadDeleteFinalizeHookContext",
       "type .#ThreadDeleteFinalizeHookDecision",
+      "type .#TurnReasoningLevelChoice",
+      "type .#TurnReasoningLevelChooser",
+      "type .#TurnReasoningLevelRequest",
       "type .#UrlLinkProps",
       "type .#UseBranchesArgs",
       "type .#UseCheckoutStateArgs",
@@ -3865,6 +3872,7 @@
       "member ./testing#FakePluginBehaviorDrivers.callRpc",
       "member ./testing#FakePluginBehaviorDrivers.cancelInteraction",
       "member ./testing#FakePluginBehaviorDrivers.chooseNewThreadExecution",
+      "member ./testing#FakePluginBehaviorDrivers.chooseTurnReasoningLevel",
       "member ./testing#FakePluginBehaviorDrivers.emitThreadEvent",
       "member ./testing#FakePluginBehaviorDrivers.experimental_emitHostSignal",
       "member ./testing#FakePluginBehaviorDrivers.experimental_emitHostWorkerExit",
@@ -3885,6 +3893,7 @@
       "member ./testing#FakePluginHarness.callRpc",
       "member ./testing#FakePluginHarness.cancelInteraction",
       "member ./testing#FakePluginHarness.chooseNewThreadExecution",
+      "member ./testing#FakePluginHarness.chooseTurnReasoningLevel",
       "member ./testing#FakePluginHarness.dispose",
       "member ./testing#FakePluginHarness.emitThreadEvent",
       "member ./testing#FakePluginHarness.experimental_emitHostSignal",
@@ -3913,6 +3922,7 @@
       "member ./testing#FakePluginRegistrations.experimental_mcpServersProvider",
       "member ./testing#FakePluginRegistrations.instructionProvider",
       "member ./testing#FakePluginRegistrations.newThreadExecutionChooser",
+      "member ./testing#FakePluginRegistrations.turnReasoningLevelChooser",
       "member ./testing#FakeScheduleRecord.fn",
       "member ./testing#FakeSdkHarness.callsTo",
       "member ./testing#FakeSdkHarness.stub",

@@ -1,4 +1,7 @@
-import type { NewThreadExecutionChooser } from "@get-bb/plugin-sdk";
+import type {
+  NewThreadExecutionChooser,
+  TurnReasoningLevelChooser,
+} from "@get-bb/plugin-sdk";
 import type { PluginHookInvocation } from "./plugin-hook-registry.js";
 
 export interface PluginExecutionChooserRegistration {
@@ -6,10 +9,20 @@ export interface PluginExecutionChooserRegistration {
   chooser: NewThreadExecutionChooser;
 }
 
+export interface PluginTurnReasoningLevelChooserRegistration {
+  pluginId: string;
+  chooser: TurnReasoningLevelChooser;
+}
+
 export interface PluginExecutionChooserBridge {
   getChooser(): PluginExecutionChooserRegistration | undefined;
+  getTurnReasoningLevelChooser():
+    | PluginTurnReasoningLevelChooserRegistration
+    | undefined;
   invokeChooser<T>(
-    registration: PluginExecutionChooserRegistration,
+    registration:
+      | PluginExecutionChooserRegistration
+      | PluginTurnReasoningLevelChooserRegistration,
     label: string,
     run: () => Promise<T>,
   ): Promise<PluginHookInvocation<T>>;

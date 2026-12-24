@@ -66,6 +66,8 @@ import {
   createContributionRegistry,
   validateNewThreadExecutionChoice,
   validateNewThreadExecutionChooserRegistration,
+  validateTurnReasoningLevelChoice,
+  validateTurnReasoningLevelChooserRegistration,
   validateRpcValue,
   validateSettingsUpdate,
   type NormalizedPluginProviderDeclaration,
@@ -112,6 +114,9 @@ import type {
   NewThreadExecutionChoice,
   NewThreadExecutionChooser,
   NewThreadExecutionRequest,
+  TurnReasoningLevelChoice,
+  TurnReasoningLevelChooser,
+  TurnReasoningLevelRequest,
   PluginAiServiceDeclaration,
   PluginAiServices,
   PluginProviderDeclaration,
@@ -330,6 +335,8 @@ export interface FakePluginRegistrations {
     | null;
   /** Chooser from `bb.providers.experimental_chooseNewThreadExecution`, or null when none registered. */
   newThreadExecutionChooser: NewThreadExecutionChooser | null;
+  /** Chooser from `bb.providers.experimental_chooseTurnReasoningLevel`, or null when none registered. */
+  turnReasoningLevelChooser: TurnReasoningLevelChooser | null;
   threadEventHandlers: Record<PluginThreadEventName, number>;
   /** The handler registered per hook by V1 or Context. */
   hooks: {
@@ -577,6 +584,17 @@ export interface FakePluginBehaviorDrivers {
     request: NewThreadExecutionRequest,
     options?: { signal?: AbortSignal },
   ): Promise<NewThreadExecutionChoice | null>;
+  /**
+   * Ask the registered turn reasoning level chooser the way a turn does: a
+   * malformed choice and a chooser that throws are logged and answer `null`,
+   * as does having no chooser. The 3 second time box and the provider's
+   * supported levels are not applied; `signal` defaults to one that never
+   * aborts.
+   */
+  chooseTurnReasoningLevel(
+    request: TurnReasoningLevelRequest,
+    options?: { signal?: AbortSignal },
+  ): Promise<TurnReasoningLevelChoice | null>;
 }
 
 /** Reload/shutdown controls, kept separate from behavior and inspection. */
@@ -802,6 +820,28 @@ function createFakePluginHostInternal(
     warn: (message) => emitLog("warn", message),
     error: (message) => emitLog("error", message),
   };
+
+  async function askExecutionChooser<TRequest, TChoice>(
+    label: string,
+    chooser:
+      | ((
+          request: TRequest,
+          context: { signal: AbortSignal },
+        ) => TChoice | null | Promise<TChoice | null>)
+      | null,
+    validate: (value: unknown) => TChoice,
+    request: TRequest,
+    signal: AbortSignal = new AbortController().signal,
+  ): Promise<TChoice | null> {
+    if (chooser === null) return null;
+    try {
+      const choice = await chooser(request, { signal });
+      return choice === null ? null : validate(choice);
+    } catch (error) {
+      emitLog("warn", `${label} failed: ${errorMessage(error)}`);
+      return null;
+    }
+  }
 
   // --- storage ---
   const kvRows = persistentState.kvRows;
@@ -1085,6 +1125,7 @@ function createFakePluginHostInternal(
   let toolSource: NormalizedPluginToolSource | null = null;
   let sourceToolNames = new Set<string>();
   let newThreadExecutionChooser: NewThreadExecutionChooser | null = null;
+  let turnReasoningLevelChooser: TurnReasoningLevelChooser | null = null;
   function registerProviderDeclaration(
     declaration: PluginProviderDeclaration,
   ): { dispose(): void } {
@@ -1587,6 +1628,15 @@ function createFakePluginHostInternal(
       });
       newThreadExecutionChooser = chooser;
     },
+    experimental_chooseTurnReasoningLevel(chooser) {
+      assertLive();
+      validateTurnReasoningLevelChooserRegistration({
+        chooser,
+        heldByThisPlugin: turnReasoningLevelChooser !== null,
+        heldByOtherPlugin: undefined,
+      });
+      turnReasoningLevelChooser = chooser;
+    },
   };
 
   const hooks = createPluginHooks(assertLive, () => {
@@ -1937,6 +1987,9 @@ function createFakePluginHostInternal(
       get newThreadExecutionChooser() {
         return newThreadExecutionChooser;
       },
+      get turnReasoningLevelChooser() {
+        return turnReasoningLevelChooser;
+      },
       get threadEventHandlers() {
         return {
           "experimental_thread.events":
@@ -2086,21 +2139,23 @@ function createFakePluginHostInternal(
     },
     async chooseNewThreadExecution(request, options) {
       assertLive();
-      if (newThreadExecutionChooser === null) return null;
-      try {
-        const choice = await newThreadExecutionChooser(request, {
-          signal: options?.signal ?? new AbortController().signal,
-        });
-        return choice === null
-          ? null
-          : validateNewThreadExecutionChoice(choice);
-      } catch (error) {
-        emitLog(
-          "warn",
-          `new-thread execution chooser failed: ${error instanceof Error ? error.message : String(error)}`,
-        );
-        return null;
-      }
+      return askExecutionChooser(
+        "new-thread execution chooser",
+        newThreadExecutionChooser,
+        validateNewThreadExecutionChoice,
+        request,
+        options?.signal,
+      );
+    },
+    async chooseTurnReasoningLevel(request, options) {
+      assertLive();
+      return askExecutionChooser(
+        "turn reasoning level chooser",
+        turnReasoningLevelChooser,
+        validateTurnReasoningLevelChoice,
+        request,
+        options?.signal,
+      );
     },
     async experimental_emitHostSignal(hostId, signal, payload) {
       assertLive();

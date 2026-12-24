@@ -1500,9 +1500,44 @@ Docs: `providers.md`.
    whether the request needs the project's remembered defaults.
 3. Decide whether a model the provider's catalog does not list should refuse
    the choice here rather than at provider start.
-4. Decide whether follow-up turns and queued messages need the same seam.
-5. Decide whether the request and choice types should stabilize with the
+4. Decide whether the request and choice types should stabilize with the
    method or remain experimental for a longer compatibility window.
+
+## `bb.providers.experimental_chooseTurnReasoningLevel`
+
+Registers the one chooser that picks the reasoning level of a turn on a thread
+that already exists. bb asks it when a message, or an edited message, is about
+to start a turn on an idle thread, including a queued message that became
+eligible and bb's own notices. It also asks when it shows the level the next
+turn would use: the default execution options of a thread, and the level a
+fork copies. It does not ask for a thread's first message, a message that
+joins a running turn, a message that has to wait for the running turn, a
+retry, or compaction.
+
+The request has the thread, project, machine, provider, model, the level the
+turn would run at, `source`, and the chooser plugin's own thread metadata.
+`source` is `explicit` when the message or the thread's reasoning level
+override names the level and null when the level carries over from the last
+turn. A queued message keeps the source it was sent with, and editing its
+level to another one makes it `explicit`.
+
+A level the thread's provider supports replaces the level of that turn and is
+what the turn request event records. It never changes the thread's reasoning
+level override. `null`, a throw, more than 3 seconds, a malformed choice, or an
+unsupported level leaves the level as it was. The server holds at most one
+chooser, apart from the new-thread one: a second registration throws and names
+the plugin that holds the first. Core logs each level it changes on a
+dispatched turn, with the reason.
+
+Docs: `providers.md`.
+
+**Audit before stabilizing.**
+
+1. Decide whether `source` should separate a level a person picked from one the
+   app sends because the person touched another execution picker.
+2. Decide whether the chooser should see the levels the model supports.
+3. Confirm that asking on every read of a thread's default execution options is
+   cheap enough for the choosers people write.
 
 ## Compatibility windows
 

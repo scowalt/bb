@@ -204,6 +204,41 @@ thread as if no chooser were registered, and bb never fails a create because
 of it. bb logs each applied choice with its `reason`. Pair the chooser with
 the Hide the model picker general setting so people stop choosing by hand.
 
+### `bb.providers.experimental_chooseTurnReasoningLevel` — choosing each turn's reasoning level
+
+A plugin can pick the reasoning level of every later turn of a thread. Register
+the chooser once; bb allows one per server, apart from the new-thread chooser:
+
+```ts
+bb.providers.experimental_chooseTurnReasoningLevel((request) => {
+  if (request.source === "explicit") return null;
+  return { reasoningLevel: "high", reason: "the weekly pace is low" };
+});
+```
+
+bb calls it when a message or an edited message is about to start a turn on an
+idle thread, including a queued message that became eligible and bb's own
+notices. It also calls it to show the level the next turn would use (a thread's
+default execution options, and the level a fork copies), so a chooser must not
+treat every call as a turn. It does not call it for a thread's first message, a
+message that joins a running turn or waits for one, a retry, or compaction.
+
+The `TurnReasoningLevelRequest` has `threadId`, `projectId`, `hostId` (the
+machine, or `null`), `providerId`, `model`, `reasoningLevel` (what the turn
+runs at if you answer `null`), `source`, and `pluginMetadata` (your plugin's
+metadata on the thread). `source` is `"explicit"` when the message or the
+thread's reasoning level override names the level, and `null` when it carries
+over from the last turn. A queued message keeps the source it was sent with.
+Return a `TurnReasoningLevelChoice` (`reasoningLevel`, `reason`) or `null`.
+
+To remember which threads are yours, return `pluginMetadata` from the
+new-thread chooser: bb stores it on the created thread.
+
+The chooser has 3 seconds; its second argument's `signal` aborts at the limit.
+A throw, a timeout, `null`, a malformed choice, or a level the thread's
+provider does not support leaves the level as it was, and bb never fails a
+message because of it. bb logs each level it changes with its `reason`.
+
 ### Native skill and command roots
 
 Declare fixed host-home or folder-relative roots with
