@@ -28,6 +28,7 @@ import {
 } from "../../src/services/plugins/plugin-hook-registry.js";
 import { createThreadFromRequest } from "../../src/services/threads/thread-create.js";
 import { runQueuedMessageDispatch } from "../../src/services/threads/queued-message-dispatch.js";
+import { queueParentSystemMessage } from "../../src/services/threads/parent-system-messages.js";
 import { editThreadMessage } from "../../src/services/threads/thread-edit-message.js";
 import { retryFailedTurn } from "../../src/services/threads/turn-retry.js";
 import { waitForQueuedCommand } from "../helpers/commands.js";
@@ -220,6 +221,40 @@ describe("the turn reasoning level chooser", () => {
         },
         "Applying the turn reasoning level choice",
       );
+    });
+  });
+
+  it.each([
+    {
+      name: "a follow-up on a thread whose last turn failed",
+      status: "error",
+      start: (harness: TestAppHarness, threadId: string) =>
+        send(harness, threadId),
+    },
+    {
+      name: "bb's own notice",
+      status: "idle",
+      start: (harness: TestAppHarness, threadId: string) =>
+        queueParentSystemMessage(harness.deps, {
+          input: textInput("child finished"),
+          parentThreadId: threadId,
+          systemMessageKind: "child-completed",
+          systemMessageSubject: {
+            kind: "thread",
+            threadId: "child-1",
+            threadName: "Child",
+          },
+        }),
+    },
+  ] as const)("is asked before $name", async ({ status, start }) => {
+    await withTestHarness(async (harness) => {
+      const { thread } = seedRunnableThread(harness, "asked", { status });
+      const requests = chooserAnswering("high");
+
+      await start(harness, thread.id);
+
+      expect(await commandedLevel(harness, thread.id)).toBe("high");
+      expect(requests.map((request) => request.source)).toEqual([null]);
     });
   });
 
