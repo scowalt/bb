@@ -662,8 +662,9 @@ export interface PluginDispatchExecution {
 
 /**
  * Where each execution value came from. `explicit` is a user choice,
- * `client-preference` a remembered client default, and null means core
- * resolved it from project/provider defaults. A hook that must not act against
+ * `client-preference` a remembered client default or a reasoning level the
+ * new-thread chooser picked, and null means core resolved it from
+ * project/provider defaults. A hook that must not act against
  * a deliberate choice checks for `explicit` here.
  */
 export interface PluginDispatchExecutionSources {

@@ -371,9 +371,9 @@ export async function resolveExistingThreadExecutionPlan(
     : DEFAULT_SERVICE_TIER;
 
   const reasoningLevelChosenBy =
-    args.input.reasoningLevel === undefined
-      ? carriedReasoningLevelChooser(deps, thread, reasoningLevel)
-      : null;
+    args.input.reasoningLevel?.source === "explicit"
+      ? null
+      : carriedReasoningLevelChooser(deps, thread, reasoningLevel);
   const resolvedExecution = {
     model,
     permissionMode,

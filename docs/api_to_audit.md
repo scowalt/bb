@@ -1476,8 +1476,9 @@ once, with the project, machine, origin, parent, and what the request named
 (`requested`) and where each value came from (`sources`). It skips forks and
 handoffs (`originKind` set), because a provider session cannot continue on
 another provider. A choice replaces the request's provider, model, and
-reasoning level and counts as explicit, so the defaults ladder never overrides
-it. When the choice moves the thread to a provider other than the one the
+reasoning level, and the defaults ladder never overrides it. The provider and
+model count as explicit. The level counts as explicit only when the request
+named one, and as a client preference otherwise. When the choice moves the thread to a provider other than the one the
 request named, or the request named none, the request's session options and
 service tier are dropped and its permission mode is lowered to one the chosen
 provider supports. Core logs each applied choice and its reason.

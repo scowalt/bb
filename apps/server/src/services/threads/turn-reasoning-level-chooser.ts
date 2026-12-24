@@ -13,10 +13,7 @@ import {
   type ResolvedThreadExecutionOptions,
   type Thread,
 } from "@bb/domain";
-import type {
-  ExecutionInputFieldSource,
-  SendMessageRequest,
-} from "@bb/server-contract";
+import type { SendMessageRequest } from "@bb/server-contract";
 import type { TurnReasoningLevelRequest } from "@get-bb/plugin-sdk";
 import { validateTurnReasoningLevelChoice } from "@get-bb/plugin-sdk/internal/host-policy";
 import type { AppDeps } from "../../types.js";
@@ -51,7 +48,7 @@ export interface TurnReasoningLevel {
 interface TurnLevelArgs {
   thread: Thread;
   execution: Pick<ResolvedThreadExecutionOptions, "model" | "reasoningLevel">;
-  messageSource: ExecutionInputFieldSource | undefined;
+  named: boolean;
 }
 
 function hasReasoningLevelOverride(
@@ -85,15 +82,14 @@ export function carriedReasoningLevelChooser(
 
 function levelWithoutAsking(
   deps: TurnChooserDeps,
-  { execution, messageSource, thread }: TurnLevelArgs,
+  { execution, named, thread }: TurnLevelArgs,
 ): TurnReasoningLevel {
   const { reasoningLevel } = execution;
   return {
     reasoningLevel,
-    chosenBy:
-      messageSource === undefined
-        ? carriedReasoningLevelChooser(deps, thread, reasoningLevel)
-        : null,
+    chosenBy: named
+      ? null
+      : carriedReasoningLevelChooser(deps, thread, reasoningLevel),
     change: null,
   };
 }
@@ -102,7 +98,7 @@ async function chooseTurnLevel(
   deps: TurnChooserDeps,
   args: TurnLevelArgs,
 ): Promise<TurnReasoningLevel> {
-  const { execution, messageSource, thread } = args;
+  const { execution, named, thread } = args;
   const unasked = levelWithoutAsking(deps, args);
   const bridge = pluginExecutionChooserBridge();
   const registration = bridge?.getTurnReasoningLevelChooser();
@@ -111,7 +107,7 @@ async function chooseTurnLevel(
   }
   const { pluginId } = registration;
   const source: TurnReasoningLevelRequest["source"] =
-    messageSource === "explicit" || hasReasoningLevelOverride(deps, thread.id)
+    named || hasReasoningLevelOverride(deps, thread.id)
       ? "explicit"
       : unasked.chosenBy === pluginId
         ? "chooser"
@@ -165,10 +161,11 @@ function isContextCommand(input: PromptInput[]): boolean {
   );
 }
 
-function messageLevelSource(
+export function reasoningLevelNamedBy(
   request: ExistingThreadExecutionInputRequest,
-): ExecutionInputFieldSource | undefined {
-  return buildExistingThreadExecutionInput(request).reasoningLevel?.source;
+): ReasoningLevel | null {
+  const level = buildExistingThreadExecutionInput(request).reasoningLevel;
+  return level?.source === "explicit" ? level.value : null;
 }
 
 export function queuedExecutionInputSources(
@@ -239,46 +236,23 @@ export function keepReasoningLevelNamedOnClear(
   });
 }
 
-export function reasoningLevelNamedBy(
-  request: ExistingThreadExecutionInputRequest,
-): ReasoningLevel | null {
-  return (
-    buildExistingThreadExecutionInput(request).reasoningLevel?.value ?? null
-  );
-}
-
 interface AttemptLevelArgs {
   thread: Thread;
   payload: SendMessageRequest;
   execution: ResolvedThreadExecutionOptions;
   queuedRows: readonly QueuedThreadMessageRow[] | null;
-  creating: boolean;
   firstDispatch: boolean;
   retrying: boolean;
   sendNow: boolean;
 }
 
-function isQueuedByCreation(
-  row: Pick<QueuedThreadMessageRow, "executionInputSources">,
-): boolean {
-  return row.executionInputSources.providerId !== undefined;
-}
-
-function attemptLevelSource(
-  args: AttemptLevelArgs,
-): ExecutionInputFieldSource | undefined {
-  const { payload, queuedRows, thread } = args;
-  if (queuedRows === null) {
-    return args.creating || args.retrying
-      ? undefined
-      : messageLevelSource(payload);
-  }
-  const sources = queuedRows
-    .filter((row) => thread.status !== "pending" || !isQueuedByCreation(row))
-    .map((row) => row.executionInputSources.reasoningLevel);
-  return sources.includes("explicit")
-    ? "explicit"
-    : sources.find((source) => source !== undefined);
+function attemptNamesLevel(args: AttemptLevelArgs): boolean {
+  const { payload, queuedRows, retrying } = args;
+  return queuedRows === null
+    ? !retrying && reasoningLevelNamedBy(payload) !== null
+    : queuedRows.some(
+        (row) => row.executionInputSources.reasoningLevel === "explicit",
+      );
 }
 
 export async function reasoningLevelForAttempt(
@@ -289,7 +263,7 @@ export async function reasoningLevelForAttempt(
   const level: TurnLevelArgs = {
     thread,
     execution,
-    messageSource: attemptLevelSource(args),
+    named: attemptNamesLevel(args),
   };
   const startsATurnNow =
     (thread.status === "idle" || thread.status === "error") &&
@@ -312,7 +286,7 @@ export async function reasoningLevelForEditedMessage(
     execution: await buildExecutionOptions(deps, payload, {
       threadId: thread.id,
     }),
-    messageSource: messageLevelSource(payload),
+    named: reasoningLevelNamedBy(payload) !== null,
   };
   return isContextCommand(payload.input)
     ? levelWithoutAsking(deps, level)
@@ -346,7 +320,7 @@ export async function previewTurnReasoningLevel(
     await chooseTurnLevel(deps, {
       thread,
       execution,
-      messageSource: undefined,
+      named: false,
     }),
   );
 }

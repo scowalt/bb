@@ -512,7 +512,6 @@ async function runDispatchAttempt(
     payload,
     execution,
     queuedRows: claimed,
-    creating: args.executionDefaults !== undefined,
     firstDispatch,
     retrying: args.retryOf !== undefined,
     sendNow,

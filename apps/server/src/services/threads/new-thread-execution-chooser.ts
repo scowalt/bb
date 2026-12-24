@@ -185,6 +185,7 @@ function applyNewThreadExecutionChoice(
   const providerChanged = requestedProviderId !== choice.providerId;
   const moved = providerChanged || requestedModel !== choice.model;
   const { permissionMode, serviceTier, sessionOptions, ...rest } = input;
+  const sources = explicitExecutionSources(input);
   return {
     ...rest,
     ...(moved || serviceTier === undefined ? {} : { serviceTier }),
@@ -203,10 +204,10 @@ function applyNewThreadExecutionChoice(
     model: choice.model,
     reasoningLevel: choice.reasoningLevel,
     executionInputSources: {
-      ...explicitExecutionSources(input),
+      ...sources,
       providerId: "explicit",
       model: "explicit",
-      reasoningLevel: "explicit",
+      reasoningLevel: sources.reasoningLevel ?? "client-preference",
     },
   };
 }
@@ -226,13 +227,10 @@ export async function resolveThreadCreateExecutionInput(
     return { chooserApplied: false, input: args.input };
   }
   const { pluginId, choice } = applied;
-  const { input } = args;
-  const levelWasNamed =
-    namedExecutionValue(input, "reasoningLevel", input.reasoningLevel)
-      .source === "explicit";
+  const input = applyNewThreadExecutionChoice(deps, args.input, choice);
   return {
     chooserApplied: true,
-    ...(levelWasNamed
+    ...(input.executionInputSources?.reasoningLevel === "explicit"
       ? {}
       : {
           chosenReasoningLevel: {
@@ -240,6 +238,6 @@ export async function resolveThreadCreateExecutionInput(
             reasoningLevel: choice.reasoningLevel,
           },
         }),
-    input: applyNewThreadExecutionChoice(deps, input, choice),
+    input,
   };
 }

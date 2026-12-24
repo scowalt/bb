@@ -1255,6 +1255,27 @@ describe("a thread whose first level the new-thread chooser picked", () => {
     });
   });
 
+  it("still follows it when the overtaken first message goes out, unless that one was edited to a level", async () => {
+    await withTestHarness(async (harness) => {
+      const workspace = seedWorkspace(harness, "overtaken-later");
+      installNewThreadPick();
+      const untouched = await spawn(harness, workspace, LATER);
+      const edited = await spawn(harness, workspace, LATER);
+      await editQueuedMessage(harness, edited.id, { reasoningLevel: "high" });
+      for (const { id } of [untouched, edited]) {
+        await send(harness, id);
+        await startCreatedThread(harness, id);
+      }
+
+      await reachScheduledTimes(harness);
+
+      expect(recordedLevels(harness, untouched.id).at(-1)?.[1]).toBe(AUTOPILOT);
+      expect(recordedLevels(harness, edited.id).at(-1)).toEqual(["high", null]);
+      expect(recordedLevels(harness, untouched.id)).toHaveLength(2);
+      expect(recordedLevels(harness, edited.id)).toHaveLength(2);
+    });
+  });
+
   it("does not follow it when the queued first message was deleted and another one started the thread at another level", async () => {
     await withTestHarness(async (harness) => {
       const workspace = seedWorkspace(harness, "deleted");
