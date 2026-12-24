@@ -192,9 +192,7 @@ handoffs skip it. The `NewThreadExecutionRequest` has `projectId`, `hostId`
 and `sources` (`"explicit"` for a user's choice, `"client-preference"` for a
 remembered client default). Return a `NewThreadExecutionChoice`
 (`providerId`, `model`, `reasoningLevel`, `reason`) to replace what the request
-named, or `null` to leave the create alone. A choice may also carry
-`pluginMetadata`, which bb stores as your plugin's metadata on the created
-thread. A choice that moves the thread to a
+named, or `null` to leave the create alone. A choice that moves the thread to a
 provider other than the one the request named, or the request named none,
 drops the request's session options and service tier and lowers its permission
 mode to one the new provider supports.
@@ -213,7 +211,7 @@ the chooser once; bb allows one per server, apart from the new-thread chooser:
 
 ```ts
 bb.providers.experimental_chooseTurnReasoningLevel((request) => {
-  if (request.source === "explicit") return null;
+  if (request.source !== "chooser") return null;
   return { reasoningLevel: "high", reason: "the weekly pace is low" };
 });
 ```
@@ -227,19 +225,29 @@ message that joins a running turn or waits for one, a retry, or compaction.
 
 The `TurnReasoningLevelRequest` has `threadId`, `projectId`, `hostId` (the
 machine, or `null`), `providerId`, `model`, `reasoningLevel` (what the turn
-runs at if you answer `null`), `source`, and `pluginMetadata` (your plugin's
-metadata on the thread). `source` is `"explicit"` when the message or the
-thread's reasoning level override names the level, and `null` when it carries
-over from the last turn. A queued message keeps the source it was sent with.
+runs at if you answer `null`), and `source`:
+
+- `"explicit"`: the message, or the thread's reasoning level override, names the
+  level.
+- `"chooser"`: your plugin's chooser picked the level, for the new thread or for
+  an earlier turn, and nobody has named one since. The example above moves only
+  these threads, so a level someone names always stays.
+- `null`: any other level, such as one that carries over from a turn your
+  chooser did not pick for.
+
 Return a `TurnReasoningLevelChoice` (`reasoningLevel`, `reason`) or `null`.
 
-To remember which threads are yours, return `pluginMetadata` from the
-new-thread chooser: bb stores it on the created thread.
+bb keeps track of this for you, also while your plugin is off or fails to
+answer. Each turn request records `reasoningLevelChosenBy`, the id of the plugin
+whose chooser picked its level, until someone names a level. A thread's default
+execution options and `bb thread show --json` show it too. A fork does not
+inherit it.
 
 The chooser has 3 seconds; its second argument's `signal` aborts at the limit.
-A throw, a timeout, `null`, a malformed choice, or a level the thread's
-provider does not support leaves the level as it was, and bb never fails a
-message because of it. bb logs each level it changes with its `reason`.
+A throw, a timeout, `null`, or a malformed choice leaves the level as it was,
+and so does a standard level the thread's provider does not list. bb accepts any
+other string, as it does for a message. bb never fails a message because of the
+chooser, and logs each level it changes with its `reason`.
 
 ### Native skill and command roots
 

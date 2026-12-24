@@ -1477,9 +1477,7 @@ once, with the project, machine, origin, parent, and what the request named
 handoffs (`originKind` set), because a provider session cannot continue on
 another provider. A choice replaces the request's provider, model, and
 reasoning level and counts as explicit, so the defaults ladder never overrides
-it. A choice may carry `pluginMetadata`, which core stores as the chooser
-plugin's metadata on the created thread, merged with what a spawn by the same
-plugin set. When the choice moves the thread to a provider other than the one the
+it. When the choice moves the thread to a provider other than the one the
 request named, or the request named none, the request's session options and
 service tier are dropped and its permission mode is lowered to one the chosen
 provider supports. Core logs each applied choice and its reason.
@@ -1517,19 +1515,33 @@ joins a running turn, a message that has to wait for the running turn, a
 retry, or compaction.
 
 The request has the thread, project, machine, provider, model, the level the
-turn would run at, `source`, and the chooser plugin's own thread metadata.
-`source` is `explicit` when the message or the thread's reasoning level
-override names the level and null when the level carries over from the last
-turn. A queued message keeps the source it was sent with, and editing its
-level to another one makes it `explicit`.
+turn would run at, and `source`. `source` is `explicit` when the message or the
+thread's reasoning level override names the level. It is `chooser` when the
+asking plugin's chooser picked the level, for the new thread or for an earlier
+turn, and nobody has named one since. It is null for any other level, such as
+one that carries over from a turn no chooser picked for.
 
-A level the thread's provider supports replaces the level of that turn and is
-what the turn request event records. It never changes the thread's reasoning
-level override. `null`, a throw, more than 3 seconds, a malformed choice, or an
-unsupported level leaves the level as it was. The server holds at most one
-chooser, apart from the new-thread one: a second registration throws and names
-the plugin that holds the first. Core logs each level it changes on a
-dispatched turn, with the reason.
+Core keeps that record itself, as `reasoningLevelChosenBy` in the `execution`
+of each turn request event: the id of the plugin whose chooser picked the
+level. The next request that names no level copies it, whether or not a chooser
+is registered: a follow-up, a steer, a queued message, an edited message, a
+retry, a compaction, or one of bb's own notices. Any request that names a level
+drops it, also when it names the level the thread already has, and so do the
+thread's reasoning level override and a fork. For a new thread, the record is
+set when the new-thread chooser picked the level and the spawn named none. A
+level named on a first message that is still queued drops it. `/clear` records
+no turn request, so a level named on it becomes the thread's override if the
+thread was following a chooser. The default execution options of a thread, and
+`bb thread show --json`, show `reasoningLevelChosenBy` while it holds.
+
+A returned level replaces the level of that turn and is what the turn request
+event records, with the plugin's id, also when it equals the current level. It
+never changes the thread's reasoning level override. `null`, a throw, more than
+3 seconds, or a malformed choice leaves the level as it was. So does a standard
+level the provider does not list; core accepts any other string, as it does for
+a message. The server holds at most one chooser, apart from the new-thread one:
+a second registration throws and names the plugin that holds the first. Core
+logs each level it changes on a dispatched turn, with the reason.
 
 Docs: `providers.md`.
 
