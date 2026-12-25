@@ -944,6 +944,29 @@ describe("a thread that follows a chooser", () => {
     });
   });
 
+  it("keeps the chooser on a model switch with inherited effort", async () => {
+    await withTestHarness(async (harness) => {
+      const { threadId } = await seedFollowingThread(harness, "model-switch");
+      const requests = installAutopilot("low");
+      await send(harness, threadId, {
+        model: "openai-codex/gpt-6.3-astra",
+        reasoningLevel: "high",
+        executionInputSources: {
+          model: "explicit",
+          reasoningLevel: "client-preference",
+        },
+      });
+      expect(requests.at(-1)).toMatchObject({
+        model: "openai-codex/gpt-6.3-astra",
+        source: "chooser",
+      });
+      expect(recordedLevels(harness, threadId).at(-1)).toEqual([
+        "low",
+        AUTOPILOT,
+      ]);
+    });
+  });
+
   it("records a pick that equals the current level, without logging a change", async () => {
     await withTestHarness(async (harness) => {
       const { threadId } = await seedFollowingThread(harness, "equal");
