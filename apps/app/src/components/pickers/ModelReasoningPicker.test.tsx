@@ -949,6 +949,18 @@ describe("ModelReasoningPicker", () => {
     expect(onReasoningChange).not.toHaveBeenCalled();
   });
 
+  it("reports a click on the level that is already selected, so it counts as a pick", () => {
+    const { onReasoningChange } = renderPicker();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Provider, model and reasoning" }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Reasoning Medium" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Medium" }));
+
+    expect(onReasoningChange).toHaveBeenCalledExactlyOnceWith("medium");
+    expect(screen.queryByRole("radio", { name: "Medium" })).toBeNull();
+  });
+
   it("stays open while changing both the model and reasoning effort", () => {
     const { onModelChange, onReasoningChange } = renderPicker({
       modelOptions: [...codexModels, { value: "gpt-5.2", label: "GPT-5.2" }],

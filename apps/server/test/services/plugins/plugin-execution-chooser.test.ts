@@ -62,6 +62,12 @@ function chooserSource(reason: string): string {
   `;
 }
 
+const turnChooserSource = `
+  export default function plugin(bb: any) {
+    bb.providers.experimental_chooseTurnReasoningLevel(() => null);
+  }
+`;
+
 async function askChooser(service: PluginService) {
   const registration = service.executionChooser.getChooser();
   if (registration === undefined) return undefined;
@@ -208,5 +214,41 @@ describe("bb.providers.experimental_chooseNewThreadExecution", () => {
     );
     expect(second.status).toBe("running");
     expect((await askChooser(service))?.pluginId).toBe("chooser-b");
+  });
+
+  it("holds the turn reasoning level chooser apart from the new-thread one, one of each", async () => {
+    await service.installPath(
+      await writePlugin(workDir, {
+        name: "bb-plugin-chooser-a",
+        serverSource: chooserSource("first"),
+      }),
+    );
+    const turns = await service.installPath(
+      await writePlugin(workDir, {
+        name: "bb-plugin-chooser-turns",
+        serverSource: turnChooserSource,
+      }),
+    );
+    const second = await service.installPath(
+      await writePlugin(workDir, {
+        name: "bb-plugin-chooser-turns-b",
+        serverSource: turnChooserSource,
+      }),
+    );
+
+    expect(turns.status).toBe("running");
+    expect(service.executionChooser.getChooser()?.pluginId).toBe("chooser-a");
+    expect(
+      service.executionChooser.getTurnReasoningLevelChooser()?.pluginId,
+    ).toBe("chooser-turns");
+    expect(second.status).toBe("error");
+    expect(second.statusDetail).toContain(
+      'a turn reasoning level chooser is already registered by plugin "chooser-turns"',
+    );
+
+    await service.setEnabled("chooser-turns", false);
+    expect(
+      service.executionChooser.getTurnReasoningLevelChooser(),
+    ).toBeUndefined();
   });
 });

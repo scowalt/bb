@@ -364,6 +364,7 @@ it("requires a migration decision for every public SDK key and verifies mapped t
     (row) =>
       row.kind === "method" &&
       row.name !== "bb.providers.experimental_chooseNewThreadExecution" &&
+      row.name !== "bb.providers.experimental_chooseTurnReasoningLevel" &&
       /^bb\.(agents\.|providers\.|sdk\.(providers\.|system\.(executionOptions|providerStates|usageLimits)$))/u.test(
         row.name,
       ),

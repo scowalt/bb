@@ -4,6 +4,7 @@ import {
   THREAD_CONTEXT_CLEARED_DETAIL,
   threadScope,
   type Environment,
+  type ReasoningLevel,
   type Thread,
 } from "@bb/domain";
 import { ApiError } from "../../errors.js";
@@ -15,12 +16,14 @@ import { buildThreadStatusChangeMetadata } from "./thread-runtime-display.js";
 import { requestQueuedMessageDispatch } from "./queued-message-dispatch.js";
 import { isServerPlacedProvider } from "./server-placed-thread.js";
 import { requireThreadCommandEnvironment } from "./thread-command-environment.js";
+import { keepReasoningLevelNamedOnClear } from "./turn-reasoning-level-chooser.js";
 
 export async function clearThreadContext(
   deps: LoggedPendingInteractionWorkSessionDeps,
   args: {
     beforeCommitInTransaction?: (args: { tx: DbTransaction }) => void;
     environment: Pick<Environment, "hostId" | "id"> | null;
+    namedReasoningLevel: ReasoningLevel | null;
     thread: Thread;
   },
 ): Promise<void> {
@@ -76,7 +79,14 @@ export async function clearThreadContext(
           message: THREAD_CONTEXT_CLEARED_DETAIL,
         },
       },
-      args.beforeCommitInTransaction,
+      (commit) => {
+        args.beforeCommitInTransaction?.(commit);
+        keepReasoningLevelNamedOnClear(
+          deps,
+          releasedThread,
+          args.namedReasoningLevel,
+        );
+      },
     );
     deps.hub.notifyThread(
       releasedThread.id,
@@ -93,9 +103,10 @@ export async function clearThreadContext(
 export async function clearThreadContextOnRequest(
   deps: LoggedPendingInteractionWorkSessionDeps,
   thread: Thread,
+  namedReasoningLevel: ReasoningLevel | null = null,
 ): Promise<void> {
   const environment = isServerPlacedProvider(deps, thread.providerId)
     ? null
     : await requireThreadCommandEnvironment(deps, { thread });
-  await clearThreadContext(deps, { environment, thread });
+  await clearThreadContext(deps, { environment, namedReasoningLevel, thread });
 }

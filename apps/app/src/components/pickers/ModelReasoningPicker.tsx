@@ -735,6 +735,7 @@ export function ModelReasoningPicker({
       if (previewSelectionBlocked) return;
       if (
         activeReasoningValue &&
+        activeReasoningValue !== level &&
         activeProvider?.reasoningLevels?.some(
           (entry) => entry.id === level && entry.icon,
         )
