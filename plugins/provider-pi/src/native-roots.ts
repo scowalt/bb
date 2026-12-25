@@ -6,6 +6,7 @@ import {
   type ExperimentalNativeRootsResolveAnswer,
 } from "@get-bb/plugin-sdk/host";
 import { z } from "zod";
+import { filterPackageSkillFiles } from "./package-skill-filter.js";
 
 export const PI_NATIVE_ROOTS_DECLARATION: Pick<
   PluginProviderDeclaration,
@@ -193,10 +194,11 @@ function resolvePackageRoot(
   return path.resolve(resolveStoredPath(homeDir, source, agentDir));
 }
 
-async function readPackageSkillEntries(packageRoot: string): Promise<string[]> {
-  let manifest: Record<string, unknown> | null = null;
+async function readPackageManifest(
+  packageRoot: string,
+): Promise<Record<string, unknown>> {
   try {
-    manifest = piManifestSchema.parse(
+    return piManifestSchema.parse(
       JSON.parse(
         (
           await readFile(path.join(packageRoot, "package.json"), "utf8")
@@ -204,17 +206,21 @@ async function readPackageSkillEntries(packageRoot: string): Promise<string[]> {
       ),
     ).pi;
   } catch {
-    manifest = null;
+    return {};
   }
+}
+
+function manifestSkillEntries(manifest: Record<string, unknown>): string[] {
+  return isStringArray(manifest.skills) ? manifest.skills : [];
+}
+
+function defaultSkillEntries(manifest: Record<string, unknown>): string[] {
   if (
-    !PI_MANIFEST_RESOURCE_FIELDS.some((field) =>
-      isStringArray(manifest?.[field]),
-    )
+    !PI_MANIFEST_RESOURCE_FIELDS.some((field) => isStringArray(manifest[field]))
   ) {
     return ["skills"];
   }
-  const skills = manifest?.skills;
-  return isStringArray(skills) ? skills : [];
+  return manifestSkillEntries(manifest);
 }
 
 async function skillRootAt(target: string): Promise<PiSkillRoot | null> {
@@ -243,19 +249,32 @@ async function resolvePackageSkillRoots(
 ): Promise<PiSkillRoot[]> {
   const parsed = piPackageEntrySchema.safeParse(rawEntry);
   if (!parsed.success) return [];
-  const entry = parsed.data;
-  if (
-    typeof entry !== "string" &&
-    (entry.skills !== undefined || entry.autoload === false)
-  ) {
-    return [];
-  }
-  const source = (typeof entry === "string" ? entry : entry.source).trim();
+  const entry =
+    typeof parsed.data === "string"
+      ? { source: parsed.data, skills: undefined, autoload: true }
+      : parsed.data;
+  const source = entry.source.trim();
   if (source.length === 0) return [];
   const packageRoot = resolvePackageRoot(homeDir, agentDir, source);
   if (packageRoot === null) return [];
+  const manifest = await readPackageManifest(packageRoot);
+  if (entry.skills !== undefined || entry.autoload === false) {
+    const files = await filterPackageSkillFiles({
+      packageRoot,
+      manifestSkills: manifestSkillEntries(manifest),
+      filter: {
+        autoload: entry.autoload !== false,
+        patterns: entry.skills ?? [],
+      },
+    });
+    return files.map((file) =>
+      path.basename(file) === "SKILL.md"
+        ? { path: path.dirname(file), shape: "skill" }
+        : { path: file, shape: "skill-file" },
+    );
+  }
   const roots: PiSkillRoot[] = [];
-  for (const skillEntry of await readPackageSkillEntries(packageRoot)) {
+  for (const skillEntry of defaultSkillEntries(manifest)) {
     if (/^[!+-]/u.test(skillEntry) || /[*?]/u.test(skillEntry)) continue;
     const target = path.resolve(packageRoot, skillEntry);
     if (!isInsideOrSame(packageRoot, target)) continue;
