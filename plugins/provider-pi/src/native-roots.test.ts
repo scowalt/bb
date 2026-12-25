@@ -1,9 +1,17 @@
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdtempSync,
+  mkdirSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { experimental_nativeRootsResolveOutputSchema } from "@get-bb/plugin-sdk/host";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { resolvePiNativeRoots } from "./native-roots.js";
+
+const PROVIDER_ROOT_CAP = 256;
 
 let homeDir: string;
 
@@ -227,4 +235,110 @@ it("finds a git package's checkout from each source form Pi accepts", async () =
     writeSettings(agentDir, { packages: [source] });
     await expect(resolvedSkillPaths({}), source).resolves.toEqual([]);
   }
+});
+
+it.each<{
+  name: string;
+  entry: { skills?: string[]; autoload?: boolean };
+  listed: string[];
+}>([
+  {
+    name: "hides only the skills a package filter excludes",
+    entry: { skills: ["!principle-*", "!how"] },
+    listed: ["correct", "note.md", "unslop"],
+  },
+  {
+    name: "lists only the skills a package filter includes",
+    entry: { skills: ["correct", "plugins/pack/skills/u*"] },
+    listed: ["correct", "unslop"],
+  },
+  {
+    name: "lets an exact path override an exclusion, and a minus win over both",
+    entry: {
+      skills: [
+        "!*",
+        "+./plugins/pack/skills/how",
+        "+plugins/pack/skills/correct",
+        "-plugins/pack/skills/correct",
+      ],
+    },
+    listed: ["how"],
+  },
+  {
+    name: "expands a home-relative package filter",
+    entry: {
+      skills: [
+        "!~/.pi/agent/git/github.com/acme/pack/plugins/pack/skills/{how,principle-*}",
+        "-~/.pi/agent/git/github.com/acme/pack/plugins/pack/skills/unslop",
+      ],
+    },
+    listed: ["correct", "note.md"],
+  },
+  {
+    name: "never lists a skill the package's own manifest excludes",
+    entry: { skills: ["*"] },
+    listed: ["correct", "how", "note.md", "principle-laziness", "unslop"],
+  },
+  {
+    name: "lists only what is opted into when package autoload is off",
+    entry: { autoload: false, skills: ["u*", "how", "!how"] },
+    listed: ["unslop"],
+  },
+  {
+    name: "lists nothing for an empty package filter",
+    entry: { skills: [] },
+    listed: [],
+  },
+])("$name", async ({ entry, listed }) => {
+  const agentDir = join(homeDir, ".pi", "agent");
+  const pack = join(agentDir, "git", "github.com", "acme", "pack");
+  const skills = join(pack, "plugins", "pack", "skills");
+  writePackage(pack, { skills: ["./plugins/*/skills", "!internal"] });
+  for (const name of [
+    "correct",
+    "how",
+    "internal",
+    "principle-laziness",
+    "unslop",
+  ]) {
+    writeFile(join(skills, name, "SKILL.md"));
+    writeFile(join(skills, name, "reference.md"));
+  }
+  writeFile(join(skills, "note.md"));
+  symlinkSync(skills, join(skills, "loop"));
+  writeSettings(agentDir, {
+    packages: [{ source: "git:github.com/acme/pack", ...entry }],
+  });
+  await expect(resolvedSkillRoots()).resolves.toEqual(
+    listed.map((name) => ({
+      path: join(skills, name),
+      shape: name.endsWith(".md") ? "skill-file" : "skill",
+      recursive: false,
+    })),
+  );
+});
+
+it("keeps every other package's skills when a filtered package fills the root cap", async () => {
+  const agentDir = join(homeDir, ".pi", "agent");
+  const large = join(agentDir, "a-large-pack");
+  writePackage(large);
+  for (let index = 0; index < PROVIDER_ROOT_CAP + 10; index += 1) {
+    writeFile(join(large, "skills", `skill-${index}`, "SKILL.md"));
+  }
+  const other = join(agentDir, "other-pack");
+  writePackage(other);
+  writeFile(join(other, "skills", "a", "SKILL.md"));
+  writeSettings(agentDir, {
+    packages: [
+      { source: "./a-large-pack", skills: ["!hidden"] },
+      "./other-pack",
+    ],
+  });
+  const roots = await resolvedSkillRoots();
+  expect(roots).toHaveLength(PROVIDER_ROOT_CAP);
+  expect(roots).toContainEqual({
+    path: join(other, "skills"),
+    shape: "skills",
+    recursive: true,
+  });
 });
