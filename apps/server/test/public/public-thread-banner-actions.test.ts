@@ -13,6 +13,7 @@ import {
   EMPTY_WORKSPACE_AGENT_CONTEXT,
 } from "../helpers/host-rpc.js";
 import { readJson } from "../helpers/json.js";
+import { textInput } from "../helpers/prompt-input.js";
 import {
   seedEnvironment,
   seedEvent,
@@ -212,59 +213,68 @@ async function readTimelineGoalStatus(
 }
 
 describe("public thread banner actions", () => {
-  it("routes standalone built-in /clear to a same-thread context boundary", async () => {
-    await withTestHarness(async (harness) => {
-      const fixture = seedBannerFixture(harness, { status: "idle" });
-      seedThreadRuntimeState(harness.deps, {
-        environmentId: fixture.environmentId,
-        providerThreadId: "provider-thread-1",
-        threadId: fixture.threadId,
-      });
-      const responder = registerHostRpcResponder(harness, {
-        hostId: fixture.hostId,
-        sessionId: fixture.sessionId,
-        handle: ({ command }) => {
-          expect(command).toMatchObject({
-            type: "thread.stop",
-            threadId: fixture.threadId,
-          });
-          return { ok: true, result: { providerCheckpointId: null } };
-        },
-      });
+  it.each([
+    { sent: "picked from the menu", input: clearCommandInput() },
+    { sent: "typed as plain text", input: textInput("/clear") },
+  ])(
+    "routes /clear $sent to a same-thread context boundary",
+    async ({ input }) => {
+      await withTestHarness(async (harness) => {
+        const fixture = seedBannerFixture(harness, { status: "idle" });
+        seedThreadRuntimeState(harness.deps, {
+          environmentId: fixture.environmentId,
+          providerThreadId: "provider-thread-1",
+          threadId: fixture.threadId,
+        });
+        const responder = registerHostRpcResponder(harness, {
+          hostId: fixture.hostId,
+          sessionId: fixture.sessionId,
+          handle: ({ command }) => {
+            expect(command).toMatchObject({
+              type: "thread.stop",
+              threadId: fixture.threadId,
+            });
+            return { ok: true, result: { providerCheckpointId: null } };
+          },
+        });
 
-      const response = await harness.app.request(
-        `/api/v1/threads/${fixture.threadId}/send`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            mode: "start",
-            input: clearCommandInput(),
-          }),
-        },
-      );
+        const response = await harness.app.request(
+          `/api/v1/threads/${fixture.threadId}/send`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              mode: "start",
+              input,
+            }),
+          },
+        );
 
-      expect(response.status).toBe(200);
-      expect(responder.requests).toHaveLength(1);
-      expect(
-        getLastStoredProviderThreadId(harness.db, fixture.threadId),
-      ).toBeNull();
-      const events = listEvents(harness.db, { threadId: fixture.threadId });
-      expect(
-        events.filter((event) => event.type === "client/turn/requested"),
-      ).toHaveLength(1);
-      expect(
-        events.filter((event) => event.type === "system/thread/interrupted"),
-      ).toHaveLength(0);
-      expect(
-        events.find((event) => event.type === "system/operation"),
-      ).toMatchObject({
-        data: expect.stringContaining('"operation":"context_clear"'),
+        expect(response.status).toBe(200);
+        expect(responder.requests).toHaveLength(1);
+        expect(
+          getLastStoredProviderThreadId(harness.db, fixture.threadId),
+        ).toBeNull();
+        const events = listEvents(harness.db, { threadId: fixture.threadId });
+        expect(
+          events.filter((event) => event.type === "client/turn/requested"),
+        ).toHaveLength(1);
+        expect(
+          events.filter((event) => event.type === "system/thread/interrupted"),
+        ).toHaveLength(0);
+        expect(
+          events.find((event) => event.type === "system/operation"),
+        ).toMatchObject({
+          data: expect.stringContaining('"operation":"context_clear"'),
+        });
       });
-    });
-  });
+    },
+  );
 
-  it("rejects /clear while a thread is active", async () => {
+  it.each([
+    { sent: "picked from the menu", input: clearCommandInput() },
+    { sent: "typed as plain text", input: textInput("/clear") },
+  ])("rejects /clear $sent while a thread is active", async ({ input }) => {
     await withTestHarness(async (harness) => {
       const fixture = seedBannerFixture(harness, { status: "active" });
 
@@ -275,7 +285,7 @@ describe("public thread banner actions", () => {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             mode: "queue-if-active",
-            input: clearCommandInput(),
+            input,
           }),
         },
       );
