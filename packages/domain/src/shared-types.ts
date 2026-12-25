@@ -312,6 +312,19 @@ function isStandaloneBuiltinCommand(
   );
 }
 
+function isUntaggedCommandText(
+  input: readonly PromptInput[],
+  name: string,
+): boolean {
+  const [item] = input;
+  return (
+    input.length === 1 &&
+    item?.type === "text" &&
+    item.mentions.length === 0 &&
+    item.text.trim() === `/${name}`
+  );
+}
+
 export function isStandaloneBuiltinCompactCommand(
   input: readonly PromptInput[],
 ): boolean {
@@ -321,7 +334,10 @@ export function isStandaloneBuiltinCompactCommand(
 export function isStandaloneBuiltinClearCommand(
   input: readonly PromptInput[],
 ): boolean {
-  return isStandaloneBuiltinCommand(input, "clear");
+  return (
+    isStandaloneBuiltinCommand(input, "clear") ||
+    isUntaggedCommandText(input, "clear")
+  );
 }
 
 export function createStandaloneBuiltinCompactCommandInput(): PromptInput[] {

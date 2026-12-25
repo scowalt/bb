@@ -205,6 +205,21 @@ describe("bb thread tell command output", () => {
     );
   });
 
+  it("bb thread tell says a plain /clear cleared the context", async () => {
+    const post = vi.fn(async () => ({
+      ok: true,
+      delivery: "sent",
+      messageSequence: null,
+    }));
+    stubServerApi({ "v1.threads.:id.send.$post": post });
+
+    await runCommand(["thread", "tell", "thread-done", "/clear"], register);
+
+    expect(vi.mocked(console.log).mock.calls[0]?.[0]).toBe(
+      "Thread thread-done context cleared",
+    );
+  });
+
   it("bb thread tell keeps the steered wording for servers that only report ok", async () => {
     const post = vi.fn(async () => ({ ok: true }));
     stubServerApi({ "v1.threads.:id.send.$post": post });
