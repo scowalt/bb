@@ -105,6 +105,7 @@ interface CreateProvisioningThreadArgs {
   fork: ThreadForkPoint | null;
   request: ThreadCreateServiceRequest;
   providerInput?: ThreadCreateServiceRequestInput["input"];
+  chosenReasoningLevel: PendingThreadStartContext["chosenReasoningLevel"];
 }
 
 interface ResolveForkPointArgs {
@@ -645,6 +646,9 @@ async function createPendingThreadAndAttemptFirstDispatch(
       : {}),
     startedOnBehalfOf: args.request.startedOnBehalfOf,
     titleProvided: Boolean(args.request.title),
+    ...(args.chosenReasoningLevel !== undefined
+      ? { chosenReasoningLevel: args.chosenReasoningLevel }
+      : {}),
   };
   const placementHostId = hostIdForEnvironmentIntent(
     deps,
@@ -964,11 +968,14 @@ export async function createThreadFromRequest(
       );
     await ensureHostSessionReadyForWork(deps, { hostId: childHostId });
   }
-  const { chooserApplied, input: executionInput } =
-    await resolveThreadCreateExecutionInput(deps, {
-      hostId: childHostId,
-      input: requestInput,
-    });
+  const {
+    chooserApplied,
+    chosenReasoningLevel,
+    input: executionInput,
+  } = await resolveThreadCreateExecutionInput(deps, {
+    hostId: childHostId,
+    input: requestInput,
+  });
   const {
     defaultModel: inheritedDefaultModel,
     providerId,
@@ -1082,6 +1089,7 @@ export async function createThreadFromRequest(
       ? { providerInput: options.providerInput }
       : {}),
     request,
+    chosenReasoningLevel,
   };
   const thread = await createPendingThreadAndAttemptFirstDispatch(deps, {
     ...createArgs,
