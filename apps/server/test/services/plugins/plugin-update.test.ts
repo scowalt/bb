@@ -1082,6 +1082,79 @@ describe("plugin update service and routes", () => {
     expect(await after.text()).toContain("v1 panel");
   }, 60_000);
 
+  it("undoes an update that a restart cut off before it settled", async () => {
+    await installUpdater();
+    const installed = getInstalledPlugin(db, "updater");
+    const serviceWithWindow = (
+      scheduleStabilizationWindow?: (
+        durationMs: number,
+        onElapsed: () => void,
+      ) => () => void,
+    ) =>
+      createPluginService({
+        bundledPlugins: [],
+        aiServices: createAiServiceRegistry(),
+        telemetry: createNoopTelemetryService(),
+        db,
+        hub: {
+          getDaemonSessionIdForHost: () => null,
+          notifyPluginChanged: () => {},
+          onWatchedTargets: () => () => {},
+          notifyPluginSignal: () => 0,
+          notifySystem: () => {},
+        },
+        logger,
+        dataDir: join(workDir, "data"),
+        appVersion: "1.0.0",
+        ...(scheduleStabilizationWindow === undefined
+          ? { stabilizationWindowMs: 0 }
+          : { stabilizationWindowMs: 1, scheduleStabilizationWindow }),
+      });
+    await service.getApi("updater")?.storage.kv.set("cursor", "old");
+    await service.stop();
+
+    let settle!: () => void;
+    let windowOpened!: () => void;
+    const opened = new Promise<void>((resolve) => {
+      windowOpened = resolve;
+    });
+    const beforeRestart = serviceWithWindow((_durationMs, onElapsed) => {
+      settle = onElapsed;
+      windowOpened();
+      return () => {};
+    });
+    service = beforeRestart;
+    await service.start();
+    const candidateCommit = await commitPlugin(
+      repo,
+      "1.1.0",
+      undefined,
+      `export default async function plugin(bb: any) {
+        await bb.storage.kv.set("cursor", "new");
+      }`,
+    );
+    const cutOff = beforeRestart.applyUpdate("updater");
+    await opened;
+    expect(getInstalledPlugin(db, "updater")?.version).toBe("1.1.0");
+
+    service = serviceWithWindow();
+    await service.start();
+    expect(getInstalledPlugin(db, "updater")).toMatchObject({
+      activeArtifactId: installed?.activeArtifactId,
+      lastFailureVersion: candidateCommit,
+    });
+    expect(
+      service.list().find((entry) => entry.id === "updater"),
+    ).toMatchObject({ version: installed?.version, status: "running" });
+    expect(getPluginKvValue(db, "updater", "cursor")).toBe(
+      JSON.stringify("old"),
+    );
+
+    settle();
+    await cutOff.catch(() => undefined);
+    await beforeRestart.stop();
+  }, 60_000);
+
   it("finishes an interrupted rollback before loading plugins after restart", async () => {
     await installUpdater();
     const pluginDir = join(workDir, "data", "plugins", "updater");
