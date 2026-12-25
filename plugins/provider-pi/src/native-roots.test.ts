@@ -11,6 +11,8 @@ import { experimental_nativeRootsResolveOutputSchema } from "@get-bb/plugin-sdk/
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { resolvePiNativeRoots } from "./native-roots.js";
 
+const PROVIDER_ROOT_CAP = 256;
+
 let homeDir: string;
 
 beforeEach(() => {
@@ -263,6 +265,16 @@ it.each<{
     listed: ["how"],
   },
   {
+    name: "expands a home-relative package filter",
+    entry: {
+      skills: [
+        "!~/.pi/agent/git/github.com/acme/pack/plugins/pack/skills/{how,principle-*}",
+        "-~/.pi/agent/git/github.com/acme/pack/plugins/pack/skills/unslop",
+      ],
+    },
+    listed: ["correct", "note.md"],
+  },
+  {
     name: "never lists a skill the package's own manifest excludes",
     entry: { skills: ["*"] },
     listed: ["correct", "how", "note.md", "principle-laziness", "unslop"],
@@ -304,4 +316,29 @@ it.each<{
       recursive: false,
     })),
   );
+});
+
+it("keeps every other package's skills when a filtered package fills the root cap", async () => {
+  const agentDir = join(homeDir, ".pi", "agent");
+  const large = join(agentDir, "a-large-pack");
+  writePackage(large);
+  for (let index = 0; index < PROVIDER_ROOT_CAP + 10; index += 1) {
+    writeFile(join(large, "skills", `skill-${index}`, "SKILL.md"));
+  }
+  const other = join(agentDir, "other-pack");
+  writePackage(other);
+  writeFile(join(other, "skills", "a", "SKILL.md"));
+  writeSettings(agentDir, {
+    packages: [
+      { source: "./a-large-pack", skills: ["!hidden"] },
+      "./other-pack",
+    ],
+  });
+  const roots = await resolvedSkillRoots();
+  expect(roots).toHaveLength(PROVIDER_ROOT_CAP);
+  expect(roots).toContainEqual({
+    path: join(other, "skills"),
+    shape: "skills",
+    recursive: true,
+  });
 });
