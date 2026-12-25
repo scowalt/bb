@@ -85,7 +85,8 @@ function changedExecutionFields(
     ...(edit.permissionMode === queuedMessage?.permissionMode
       ? {}
       : { permissionMode: edit.permissionMode }),
-    ...(edit.reasoningLevel === queuedMessage?.reasoningLevel
+    ...(!edit.reasoningLevelPicked &&
+    edit.reasoningLevel === queuedMessage?.reasoningLevel
       ? {}
       : { reasoningLevel: edit.reasoningLevel }),
     ...(edit.serviceTier === queuedMessage?.serviceTier
