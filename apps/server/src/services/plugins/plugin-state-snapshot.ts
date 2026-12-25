@@ -6,6 +6,7 @@ import {
   copyFile,
   cp,
   mkdir,
+  open,
   readFile,
   rm,
   stat,
@@ -229,6 +230,18 @@ export async function createPluginStateSnapshotOnDisk(args: {
       JSON.stringify(args.previousRegistration),
       { mode: 0o600 },
     );
+    for (const path of [
+      ...(hasDatabase ? [databasePath] : []),
+      statePath,
+      registrationPath,
+    ]) {
+      const file = await open(path, "r+");
+      try {
+        await file.sync();
+      } finally {
+        await file.close();
+      }
+    }
     setPluginStateSnapshotStatus(args.db, id, "ready", args.now);
     return { ...record, status: "ready" };
   } catch (error) {

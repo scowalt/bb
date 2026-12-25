@@ -5,6 +5,7 @@ import {
   getPluginArtifact,
   getPluginStateSnapshot,
   listIncompletePluginRollbackSnapshots,
+  listPluginStateSnapshots,
   setInstalledPluginLastFailure,
   setPluginStateSnapshotRollbackPending,
   setPluginStateSnapshotStatus,
@@ -177,7 +178,42 @@ export function createPluginActivation(context: PluginActivationContext) {
     }
   }
 
+  function versionForRow(row: InstalledPluginRow): string {
+    return row.gitResolvedCommit ?? row.npmResolvedVersion ?? row.version;
+  }
+
+  async function markUnsettledUpdatesForRollback(): Promise<void> {
+    for (const snapshot of listPluginStateSnapshots(deps.db)) {
+      if (snapshot.status !== "ready") continue;
+      const installed = getInstalledPlugin(deps.db, snapshot.pluginId);
+      if (installed?.activeArtifactId !== snapshot.toArtifactId) continue;
+      let previous: InstalledPluginRow;
+      try {
+        previous = await readPluginSnapshotRegistration({
+          db: deps.db,
+          snapshotId: snapshot.id,
+        });
+      } catch (error) {
+        logger.warn(
+          `plugin "${snapshot.pluginId}" keeps an update that was cut off, because its snapshot is unreadable: ${error instanceof Error ? error.message : String(error)}`,
+        );
+        continue;
+      }
+      setPluginStateSnapshotRollbackPending(deps.db, snapshot.id, {
+        candidateVersion: versionForRow(installed),
+        candidateLabel: installedUpdateVersion(installed).label,
+        sourceFingerprint: sourceFingerprint(previous),
+        bbVersion: deps.appVersion,
+        sdkVersion: PLUGIN_SDK_VERSION,
+        detail:
+          "bb stopped before the update had settled; run apply update again to retry",
+        updatedAt: now(),
+      });
+    }
+  }
+
   async function recoverIncompletePluginRollbacks(): Promise<void> {
+    await markUnsettledUpdatesForRollback();
     for (const snapshot of listIncompletePluginRollbackSnapshots(deps.db)) {
       const artifact = getPluginArtifact(deps.db, snapshot.toArtifactId);
       const artifactLockKey =
@@ -340,6 +376,7 @@ export function createPluginActivation(context: PluginActivationContext) {
       } finally {
         stabilizingPluginIds.delete(args.row.id);
       }
+      setPluginStateSnapshotStatus(deps.db, snapshot.id, "restored", now());
       try {
         await removePluginStateSnapshot(deps.db, snapshot);
       } catch (error) {
