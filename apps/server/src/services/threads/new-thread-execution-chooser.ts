@@ -1,15 +1,16 @@
 import type {
   NewThreadExecutionChoice,
-  NewThreadExecutionChooser,
   NewThreadExecutionRequest,
 } from "@get-bb/plugin-sdk";
 import { validateNewThreadExecutionChoice } from "@get-bb/plugin-sdk/internal/host-policy";
 import type { ExecutionInputFieldSource } from "@bb/server-contract";
+import type { PendingThreadStartContext } from "./dispatch-attempt.js";
 import type { ThreadCreateServiceRequestInput } from "./thread-create-request.js";
 import type { AppDeps } from "../../types.js";
-import { errorMessage } from "../lib/error-log-fields.js";
-import { pluginExecutionChooserBridge } from "../plugins/plugin-execution-chooser.js";
-import { raceTimeout } from "../plugins/plugin-time-box.js";
+import {
+  askExecutionChooser,
+  pluginExecutionChooserBridge,
+} from "../plugins/plugin-execution-chooser.js";
 import { isSelectableProvider } from "./project-execution-defaults.js";
 import { isServerPlacedProvider } from "./server-placed-thread.js";
 import { resolveSupportedPermissionMode } from "./thread-default-policy.js";
@@ -81,30 +82,15 @@ function buildChooserRequest(
   };
 }
 
-async function runWithinTimeBox(
-  chooser: NewThreadExecutionChooser,
-  request: NewThreadExecutionRequest,
-  timeoutMs: number,
-): Promise<NewThreadExecutionChoice | null> {
-  const controller = new AbortController();
-  try {
-    return await raceTimeout(
-      Promise.resolve().then(() =>
-        chooser(request, { signal: controller.signal }),
-      ),
-      timeoutMs,
-      `timed out after ${timeoutMs}ms`,
-    );
-  } catch (error) {
-    controller.abort();
-    throw error;
-  }
+interface AppliedNewThreadExecutionChoice {
+  pluginId: string;
+  choice: NewThreadExecutionChoice;
 }
 
 async function chooseNewThreadExecution(
   deps: ChooserDeps,
   args: ChooseNewThreadExecutionArgs,
-): Promise<NewThreadExecutionChoice | null> {
+): Promise<AppliedNewThreadExecutionChoice | null> {
   const origin = args.input.origin;
   const bridge = pluginExecutionChooserBridge();
   const registration = bridge?.getChooser();
@@ -116,55 +102,18 @@ async function chooseNewThreadExecution(
   ) {
     return null;
   }
-  const request = buildChooserRequest(args, origin);
-  const invocation = await bridge.invokeChooser(
+  const choice = await askExecutionChooser({
+    bridge,
+    logger: deps.logger,
     registration,
-    "new-thread execution chooser",
-    () => runWithinTimeBox(registration.chooser, request, bridge.timeoutMs),
-  );
-  if (!invocation.ok) {
-    deps.logger.warn(
-      { pluginId: registration.pluginId, error: invocation.error },
-      "The new-thread execution chooser failed; creating the thread without it",
-    );
+    request: buildChooserRequest(args, origin),
+    validate: validateNewThreadExecutionChoice,
+    refusalReason: (proposed) => unusableChoiceReason(deps, proposed),
+    label: "new-thread execution chooser",
+    fallback: "creating the thread without it",
+  });
+  if (choice === null) {
     return null;
-  }
-  if (invocation.value === null) {
-    return null;
-  }
-  const rejection = (reason: string): null => {
-    deps.logger.warn(
-      { pluginId: registration.pluginId, reason },
-      "The new-thread execution chooser returned an unusable choice; creating the thread without it",
-    );
-    return null;
-  };
-  let choice: NewThreadExecutionChoice;
-  try {
-    choice = validateNewThreadExecutionChoice(invocation.value);
-  } catch (error) {
-    return rejection(errorMessage(error));
-  }
-  if (!isSelectableProvider(deps.providerRegistry, choice.providerId)) {
-    return rejection(
-      `provider "${choice.providerId}" is unknown, disabled, or unavailable`,
-    );
-  }
-  if (isServerPlacedProvider(deps, choice.providerId)) {
-    return rejection(
-      `provider "${choice.providerId}" runs in the bb server and cannot be chosen for a new thread`,
-    );
-  }
-  if (
-    !providerSupportsReasoningLevel(
-      deps.providerRegistry,
-      choice.providerId,
-      choice.reasoningLevel,
-    )
-  ) {
-    return rejection(
-      `provider "${choice.providerId}" does not support the ${choice.reasoningLevel} reasoning level`,
-    );
   }
   deps.logger.info(
     {
@@ -178,7 +127,29 @@ async function chooseNewThreadExecution(
     },
     "Applying the new-thread execution choice",
   );
-  return choice;
+  return { pluginId: registration.pluginId, choice };
+}
+
+function unusableChoiceReason(
+  deps: Pick<AppDeps, "providerRegistry">,
+  choice: NewThreadExecutionChoice,
+): string | null {
+  if (!isSelectableProvider(deps.providerRegistry, choice.providerId)) {
+    return `provider "${choice.providerId}" is unknown, disabled, or unavailable`;
+  }
+  if (isServerPlacedProvider(deps, choice.providerId)) {
+    return `provider "${choice.providerId}" runs in the bb server and cannot be chosen for a new thread`;
+  }
+  if (
+    !providerSupportsReasoningLevel(
+      deps.providerRegistry,
+      choice.providerId,
+      choice.reasoningLevel,
+    )
+  ) {
+    return `provider "${choice.providerId}" does not support the ${choice.reasoningLevel} reasoning level`;
+  }
+  return null;
 }
 
 function explicitExecutionSources(
@@ -214,6 +185,7 @@ function applyNewThreadExecutionChoice(
   const providerChanged = requestedProviderId !== choice.providerId;
   const moved = providerChanged || requestedModel !== choice.model;
   const { permissionMode, serviceTier, sessionOptions, ...rest } = input;
+  const sources = explicitExecutionSources(input);
   return {
     ...rest,
     ...(moved || serviceTier === undefined ? {} : { serviceTier }),
@@ -232,16 +204,17 @@ function applyNewThreadExecutionChoice(
     model: choice.model,
     reasoningLevel: choice.reasoningLevel,
     executionInputSources: {
-      ...explicitExecutionSources(input),
+      ...sources,
       providerId: "explicit",
       model: "explicit",
-      reasoningLevel: "explicit",
+      reasoningLevel: sources.reasoningLevel ?? "client-preference",
     },
   };
 }
 
 export interface ResolvedThreadCreateExecutionInput {
   chooserApplied: boolean;
+  chosenReasoningLevel?: PendingThreadStartContext["chosenReasoningLevel"];
   input: ThreadCreateServiceRequestInput;
 }
 
@@ -249,11 +222,22 @@ export async function resolveThreadCreateExecutionInput(
   deps: ChooserDeps,
   args: ChooseNewThreadExecutionArgs,
 ): Promise<ResolvedThreadCreateExecutionInput> {
-  const choice = await chooseNewThreadExecution(deps, args);
-  return choice === null
-    ? { chooserApplied: false, input: args.input }
-    : {
-        chooserApplied: true,
-        input: applyNewThreadExecutionChoice(deps, args.input, choice),
-      };
+  const applied = await chooseNewThreadExecution(deps, args);
+  if (applied === null) {
+    return { chooserApplied: false, input: args.input };
+  }
+  const { pluginId, choice } = applied;
+  const input = applyNewThreadExecutionChoice(deps, args.input, choice);
+  return {
+    chooserApplied: true,
+    ...(input.executionInputSources?.reasoningLevel === "explicit"
+      ? {}
+      : {
+          chosenReasoningLevel: {
+            pluginId,
+            reasoningLevel: choice.reasoningLevel,
+          },
+        }),
+    input,
+  };
 }

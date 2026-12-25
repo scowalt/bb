@@ -1476,8 +1476,9 @@ once, with the project, machine, origin, parent, and what the request named
 (`requested`) and where each value came from (`sources`). It skips forks and
 handoffs (`originKind` set), because a provider session cannot continue on
 another provider. A choice replaces the request's provider, model, and
-reasoning level and counts as explicit, so the defaults ladder never overrides
-it. When the choice moves the thread to a provider other than the one the
+reasoning level, and the defaults ladder never overrides it. The provider and
+model count as explicit. The level counts as explicit only when the request
+named one, and as a client preference otherwise. When the choice moves the thread to a provider other than the one the
 request named, or the request named none, the request's session options and
 service tier are dropped and its permission mode is lowered to one the chosen
 provider supports. Core logs each applied choice and its reason.
@@ -1500,9 +1501,58 @@ Docs: `providers.md`.
    whether the request needs the project's remembered defaults.
 3. Decide whether a model the provider's catalog does not list should refuse
    the choice here rather than at provider start.
-4. Decide whether follow-up turns and queued messages need the same seam.
-5. Decide whether the request and choice types should stabilize with the
+4. Decide whether the request and choice types should stabilize with the
    method or remain experimental for a longer compatibility window.
+
+## `bb.providers.experimental_chooseTurnReasoningLevel`
+
+Registers the one chooser that picks the reasoning level of a turn on a thread
+that already exists. bb asks it when a message, or an edited message, is about
+to start a turn on an idle thread, including a queued message that became
+eligible and bb's own notices. It also asks when it shows the level the next
+turn would use: the default execution options of a thread, and the level a
+fork copies. It does not ask for a thread's first message, a message that
+joins a running turn, a message that has to wait for the running turn, a
+retry, or compaction.
+
+The request has the thread, project, machine, provider, model, the level the
+turn would run at, and `source`. `source` is `explicit` when the message or the
+thread's reasoning level override names the level. It is `chooser` when the
+asking plugin's chooser picked the level, for the new thread or for an earlier
+turn, and nobody has named one since. It is null for any other level, such as
+one that carries over from a turn no chooser picked for.
+
+Core keeps that record itself, as `reasoningLevelChosenBy` in the `execution`
+of each turn request event: the id of the plugin whose chooser picked the
+level. The next request that names no level copies it, whether or not a chooser
+is registered: a follow-up, a steer, a queued message, an edited message, a
+retry, a compaction, or one of bb's own notices. Any request that names a level
+drops it, also when it names the level the thread already has, and so do the
+thread's reasoning level override and a fork. For a new thread, the record is
+set when the new-thread chooser picked the level and the spawn named none. A
+level named on a first message that is still queued drops it. `/clear` records
+no turn request, so a level named on it becomes the thread's override if the
+thread was following a chooser. The default execution options of a thread, and
+`bb thread show --json`, show `reasoningLevelChosenBy` while it holds.
+
+A returned level replaces the level of that turn and is what the turn request
+event records, with the plugin's id, also when it equals the current level. It
+never changes the thread's reasoning level override. `null`, a throw, more than
+3 seconds, or a malformed choice leaves the level as it was. So does a standard
+level the provider does not list; core accepts any other string, as it does for
+a message. The server holds at most one chooser, apart from the new-thread one:
+a second registration throws and names the plugin that holds the first. Core
+logs each level it changes on a dispatched turn, with the reason.
+
+Docs: `providers.md`.
+
+**Audit before stabilizing.**
+
+1. Decide whether `source` should separate a level a person picked from one the
+   app sends because the person touched another execution picker.
+2. Decide whether the chooser should see the levels the model supports.
+3. Confirm that asking on every read of a thread's default execution options is
+   cheap enough for the choosers people write.
 
 ## Compatibility windows
 

@@ -50,7 +50,7 @@ import {
 } from "@get-bb/plugin-sdk";
 import {
   enforcePluginCliOutputLimit,
-  NEW_THREAD_EXECUTION_CHOOSER_TIMEOUT_MS,
+  EXECUTION_CHOOSER_TIMEOUT_MS,
   pluginCliFailureResult,
   normalizePluginAgentConfiguration,
   normalizePluginMcpServers,
@@ -304,7 +304,7 @@ export interface PluginService {
   events: PluginThreadEventEmitter;
   /** The hook chain the dispatch pipeline consults; registered in createApp. */
   hooks: PluginHookProvider;
-  /** The new-thread execution chooser thread creation consults; registered in createApp. */
+  /** The execution choosers thread creation and turns consult; registered in createApp. */
   executionChooser: PluginExecutionChooserBridge;
   environmentProviders: PluginEnvironmentProviderBridge;
   machineProviders: PluginMachineProviderBridge;
@@ -815,6 +815,7 @@ export function createPluginService(deps: PluginServiceDeps): PluginService {
     listPluginCodeOwners,
     listPluginHooks,
     getNewThreadExecutionChooser,
+    getTurnReasoningLevelChooser,
     listPluginEnvironmentCompositions,
     listPluginEnvironmentProviders,
     getPluginEnvironmentProvider,
@@ -1779,8 +1780,9 @@ export function createPluginService(deps: PluginServiceDeps): PluginService {
 
     executionChooser: {
       getChooser: getNewThreadExecutionChooser,
+      getTurnReasoningLevelChooser,
       invokeChooser: invokeOwned,
-      timeoutMs: NEW_THREAD_EXECUTION_CHOOSER_TIMEOUT_MS,
+      timeoutMs: EXECUTION_CHOOSER_TIMEOUT_MS,
     },
 
     environmentProviders: {

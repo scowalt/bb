@@ -144,7 +144,7 @@ Returns: `{ total: number; groups?: { key: string | null; count: number; }[] | u
 }
 ```
 
-Returns: `{ model: string; serviceTier: string; reasoningLevel: string; permissionMode: "accept-edits" | "auto" | "full"; source: "client/thread/start" | "client/turn/requested" | "client/turn/start"; seq?: number | undefined; } | null`
+Returns: `{ model: string; serviceTier: string; reasoningLevel: string; permissionMode: "accept-edits" | "auto" | "full"; source: "client/thread/start" | "client/turn/requested" | "client/turn/start"; seq?: number | undefined; reasoningLevelChosenBy?: string | undefined; } | null`
 
 ## threads.delete
 
