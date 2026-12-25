@@ -48,10 +48,20 @@ host answers for itself, from its own files, at listing time (bb caches the
 answer briefly). A settings entry that names a declared directory is listed
 once: bb scans each directory once, and the declared root wins.
 
-Not listed, by design:
+The host entry also lists the skills of the user's installed `packages`. When
+a package entry has a `skills` filter or `autoload: false`, bb applies its
+patterns the way pi does: the skills it hides stay hidden and the rest are
+listed. Each skill such a filter keeps is a root of its own. bb reads at most
+256 resolved roots per host, so those roots come last and are cut first.
 
-- Skills pi loads through `packages` (npm/git installs pi manages itself) and
-  `!pattern` disable entries: pi still applies them, bb does not show them.
+Where bb's list differs from pi's, by design:
+
+- `!pattern` entries in the settings' top-level `skills`: pi applies them, bb
+  still lists the skills they hide.
+- `.gitignore`, `.ignore` and `.fdignore` files inside a package: pi skips the
+  skills they match, bb lists them.
+- Glob and `!pattern` entries in the manifest of a package without a filter: bb
+  lists the manifest's plain entries whole.
 - A settings entry naming a single `.md` file (`SKILL.md` or any other
   markdown file pi loads as one skill): it has no directory root to scan.
 - The trusted project's `.pi/settings.json` `skills` entries: the host entry
