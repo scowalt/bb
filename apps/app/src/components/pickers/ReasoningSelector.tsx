@@ -121,7 +121,7 @@ export function ReasoningPage({
                 aria-label={option.label}
                 aria-description={description}
                 onClick={() => {
-                  if (option.value !== value) onSelect(option.value);
+                  onSelect(option.value);
                   onBack();
                 }}
                 className={cn(

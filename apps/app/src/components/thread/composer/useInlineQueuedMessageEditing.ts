@@ -31,6 +31,7 @@ export interface InlineQueuedMessageEditState {
   queuedMessageIndex: number;
   restoreUnsaved: RestoreUnsavedEdit;
   reasoningLevel: ThreadQueuedMessage["reasoningLevel"];
+  reasoningLevelPicked: boolean;
   serviceTier: ThreadQueuedMessage["serviceTier"];
 }
 
@@ -295,6 +296,7 @@ export function useInlineQueuedMessageEditing({
         queuedMessageIndex,
         restoreUnsaved: onUnsavedEditLostRef.current,
         reasoningLevel: queuedMessage.reasoningLevel,
+        reasoningLevelPicked: false,
         serviceTier: queuedMessage.serviceTier,
       });
       onBeginEdit?.();
