@@ -52,10 +52,6 @@ describe.each([
     expect(classify([promptCommandInput(name)])).toBe(true);
   });
 
-  it("does not classify raw command text", () => {
-    expect(classify([promptTextInput(`/${name}`)])).toBe(false);
-  });
-
   it("does not classify user-origin commands", () => {
     expect(classify([promptCommandInput(name, { origin: "user" })])).toBe(
       false,
@@ -65,6 +61,47 @@ describe.each([
   it("does not classify mixed command input", () => {
     expect(
       classify([promptCommandInput(name, { text: `/${name} then summarize` })]),
+    ).toBe(false);
+  });
+});
+
+describe("untagged command text", () => {
+  it.each(["/clear", " /clear\n"])("clears on exactly /clear: %j", (text) => {
+    expect(isStandaloneBuiltinClearCommand([promptTextInput(text)])).toBe(true);
+  });
+
+  it.each([
+    "/clear then summarize",
+    "please /clear",
+    "/cleared",
+    "/Clear",
+    "/clear/foo",
+    "/clear\n/clear",
+    "",
+  ])("does not clear on %j", (text) => {
+    expect(isStandaloneBuiltinClearCommand([promptTextInput(text)])).toBe(
+      false,
+    );
+  });
+
+  it("does not clear when the message carries anything else", () => {
+    expect(
+      isStandaloneBuiltinClearCommand([
+        promptTextInput("/clear"),
+        { type: "image", url: "https://example.com/screenshot.png" },
+      ]),
+    ).toBe(false);
+    expect(
+      isStandaloneBuiltinClearCommand([
+        promptTextInput("/clear"),
+        promptTextInput("and summarize"),
+      ]),
+    ).toBe(false);
+  });
+
+  it("leaves untagged /compact to the provider", () => {
+    expect(
+      isStandaloneBuiltinCompactCommand([promptTextInput("/compact")]),
     ).toBe(false);
   });
 });

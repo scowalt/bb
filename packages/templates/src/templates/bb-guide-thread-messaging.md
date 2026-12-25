@@ -46,6 +46,12 @@ Messaging:
   and `sendAt`. A deferred message waits for a thread
   that failed while it was deferred, and delivers when the thread is retried.
 
+  A message that is exactly `/clear` clears the target's model context, the same
+  as `bb thread clear`, whoever sends it; it is not delivered to the agent. It
+  fails while a turn is running, in any --mode. With --send-at it clears at that
+  time, or when the turn running then ends. `/clear` with other text, and other
+  slash commands such as `/compact`, reach the provider as literal text.
+
   --plan sends the same structured /plan command the composer's plan action
   sends, so the agent proposes a plan for approval before executing (Claude
   Code and Codex threads). Providers without a declared plan action reject
