@@ -32,8 +32,11 @@ export async function acceptThreadSendRequest(
     providerId: args.thread.providerId,
   });
   const { compactFirst, ...request } = args.payload;
-  if (isStandaloneBuiltinClearCommand(request.input)) {
-    if (compactFirst) throwInvalidCompactFirst("cannot clear the context");
+  const clearsContext = isStandaloneBuiltinClearCommand(request.input);
+  if (clearsContext && compactFirst) {
+    throwInvalidCompactFirst("cannot clear the context");
+  }
+  if (clearsContext && request.sendAt === undefined) {
     await clearThreadContextOnRequest(
       deps,
       args.thread,
@@ -56,7 +59,9 @@ export async function acceptThreadSendRequest(
   }
   const payload: SendMessageRequest = compactFirst
     ? { ...request, mode: "queue-if-active", compactFirst }
-    : request;
+    : clearsContext
+      ? { ...request, mode: "queue-if-active" }
+      : request;
 
   const outcome = await runWithTurnTrace(
     deps,
