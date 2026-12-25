@@ -829,6 +829,35 @@ describe("useThreadCreationOptions", () => {
     ).toEqual([false, false]);
   });
 
+  it("keeps effort automatic when only the thread model changes", async () => {
+    vi.mocked(sdk.system.executionOptions).mockImplementation(async (args) =>
+      providerExecutionOptionsResponse(args?.providerId),
+    );
+    const { wrapper } = createQueryClientTestHarness();
+    const { result } = renderHook(
+      () =>
+        useThreadCreationOptions({
+          scope: "component-local",
+          initialProviderId: GLOBAL_PROVIDER_ID,
+          initialModel: "global-default",
+          initialReasoningLevel: "high",
+        }),
+      { wrapper },
+    );
+    await waitFor(() => {
+      expect(result.current.selectedModel).toBe("global-default");
+    });
+    act(() => result.current.setSelectedModel("global-remembered"));
+    expect(result.current.executionInputSources).toMatchObject({
+      model: "explicit",
+      reasoningLevel: "client-preference",
+    });
+    act(() => result.current.setReasoningLevel("high"));
+    expect(result.current.executionInputSources.reasoningLevel).toBe(
+      "explicit",
+    );
+  });
+
   it("refreshes untouched Fast defaults but preserves an unsent choice until thread reset", async () => {
     const { wrapper } = createQueryClientTestHarness();
     const { result, rerender } = renderHook(
