@@ -282,8 +282,10 @@ export function buildExecutionInputSources({
   const reasoningLevelSource = resolveCreateExecutionInputSource({
     hasStoredValue: usesStoredValues && storedValues.reasoningLevel !== "",
     hasValue: hasValue(effectiveValues.reasoningLevel),
-    touched:
-      forcesExplicitExecutionFields || touchedFields.has("reasoningLevel"),
+    initialSource: forcesExplicitExecutionFields
+      ? "client-preference"
+      : undefined,
+    touched: touchedFields.has("reasoningLevel"),
   });
   const permissionModeSource = resolveCreateExecutionInputSource({
     hasStoredValue: usesStoredValues && storedValues.permissionMode !== "",
