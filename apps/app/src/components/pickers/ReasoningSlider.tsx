@@ -75,7 +75,7 @@ export function ReasoningSlider({
   const position = (step: number) => (step / (steps.length - 1)) * 100 + "%";
   const selectStep = (step: number) => {
     const choice = steps[step];
-    if (!disabled && choice && choice.value !== value) onSelect(choice.value);
+    if (!disabled && choice) onSelect(choice.value);
   };
   return (
     <ReasoningRow

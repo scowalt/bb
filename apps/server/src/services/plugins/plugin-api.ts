@@ -65,6 +65,7 @@ import type {
   PluginMentionTrigger,
   PluginMachines,
   NewThreadExecutionChooser,
+  TurnReasoningLevelChooser,
   PluginAiServices,
   PluginProviderDeclaration,
   ExperimentalPluginMcpServer,
@@ -122,6 +123,7 @@ import {
   undeclaredIconProblem,
   createContributionRegistry,
   validateNewThreadExecutionChooserRegistration,
+  validateTurnReasoningLevelChooserRegistration,
   validateSettingsUpdate,
   validatePluginAiServiceDeclaration,
   validatePluginProviderDeclaration,
@@ -348,6 +350,7 @@ export interface PluginApiHandle {
   mcpServersProvider: PluginMcpServersProvider | null;
   toolSource: NormalizedPluginToolSource | null;
   newThreadExecutionChooser: NewThreadExecutionChooser | null;
+  turnReasoningLevelChooser: TurnReasoningLevelChooser | null;
   mentionProviders: PluginMentionProviderRecord[];
   readonly canOverlap: boolean;
   activate(): void;
@@ -604,6 +607,7 @@ export function createPluginApi(options: {
   reportNeedsConfiguration: (message: string) => void;
   isAgentToolNameTaken: (name: string) => string | undefined;
   findNewThreadExecutionChooserOwner: () => string | undefined;
+  findTurnReasoningLevelChooserOwner: () => string | undefined;
   isEnvironmentProviderIdTaken: (id: string) => string | undefined;
   isMachineProviderIdTaken: (id: string) => string | undefined;
   reportRegistrationProblem: (message: string) => void;
@@ -1087,6 +1091,7 @@ export function createPluginApi(options: {
   const { providerEnvResolvers, providerEnvHealthResolvers } = contributions;
   let toolSource: NormalizedPluginToolSource | null = null;
   let newThreadExecutionChooser: NewThreadExecutionChooser | null = null;
+  let turnReasoningLevelChooser: TurnReasoningLevelChooser | null = null;
 
   const agents: PluginAgents = {
     ...registry.agents,
@@ -1333,6 +1338,15 @@ export function createPluginApi(options: {
         heldByOtherPlugin: options.findNewThreadExecutionChooserOwner(),
       });
       newThreadExecutionChooser = chooser;
+    },
+    experimental_chooseTurnReasoningLevel(chooser) {
+      assertLive();
+      validateTurnReasoningLevelChooserRegistration({
+        chooser,
+        heldByThisPlugin: turnReasoningLevelChooser !== null,
+        heldByOtherPlugin: options.findTurnReasoningLevelChooserOwner(),
+      });
+      turnReasoningLevelChooser = chooser;
     },
   };
 
@@ -1635,6 +1649,9 @@ export function createPluginApi(options: {
     },
     get newThreadExecutionChooser() {
       return newThreadExecutionChooser;
+    },
+    get turnReasoningLevelChooser() {
+      return turnReasoningLevelChooser;
     },
     mentionProviders,
     get canOverlap() {

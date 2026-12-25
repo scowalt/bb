@@ -50,6 +50,7 @@ function installChooser(
 ): void {
   setPluginExecutionChooserBridge({
     getChooser: () => ({ pluginId: "usage-pace", chooser }),
+    getTurnReasoningLevelChooser: () => undefined,
     invokeChooser: <T>(
       _registration: unknown,
       _label: string,
