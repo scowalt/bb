@@ -411,32 +411,106 @@ function respondToHost(
 }
 
 describe("queued context clear", () => {
-  it("consumes a queued /clear row so claim recovery cannot run it again", async () => {
+  it.each([
+    { sent: "picked from the menu", input: CLEAR_INPUT },
+    { sent: "typed as plain text", input: textInput("/clear") },
+  ])(
+    "consumes a queued /clear row $sent so claim recovery cannot run it again",
+    async ({ input }) => {
+      await withTestHarness(async (harness) => {
+        const fixture = seedRunnableThread(harness, {
+          hostId: "host-queued-clear",
+          status: "idle",
+        });
+        respondToHost(harness, fixture);
+        const queued = await createQueuedMessageForThread(harness.deps, {
+          senderUserId: null,
+          thread: fixture.thread,
+          payload: { input },
+        });
+
+        await sendNextQueuedMessageIfPresent(harness.deps, {
+          threadId: fixture.thread.id,
+        });
+        releaseStaleQueuedMessageDispatchClaims(
+          harness.deps,
+          Date.now() + 60 * 60 * 1000,
+        );
+        await sendNextQueuedMessageIfPresent(harness.deps, {
+          threadId: fixture.thread.id,
+        });
+
+        expect(getQueuedThreadMessage(harness.db, queued.id)).toBeNull();
+        expect(contextClearCount(harness, fixture.thread.id)).toBe(1);
+      });
+    },
+  );
+
+  it.each([
+    { sent: "picked from the menu", input: CLEAR_INPUT },
+    { sent: "typed as plain text", input: textInput("/clear") },
+  ])(
+    "clears at the send time, not before, for a scheduled /clear $sent",
+    async ({ input }) => {
+      await withTestHarness(async (harness) => {
+        const fixture = seedRunnableThread(harness, {
+          hostId: "host-scheduled-clear",
+          status: "idle",
+        });
+        respondToHost(harness, fixture);
+        const sendAt = Date.now() + 60_000;
+
+        const response = await acceptThreadSendRequest(harness.deps, {
+          senderUserId: null,
+          payload: { input, mode: "steer-if-active", sendAt },
+          thread: fixture.thread,
+        });
+
+        expect(response).toMatchObject({
+          delivery: "queued",
+          queuedMessage: { sendAt, waitingOn: { kind: "time" } },
+        });
+        expect(contextClearCount(harness, fixture.thread.id)).toBe(0);
+
+        await runQueuedMessageDispatch(harness.deps, {
+          kind: "time-reached",
+          now: sendAt + 1,
+        });
+
+        expect(contextClearCount(harness, fixture.thread.id)).toBe(1);
+        expect(queuedRows(harness, fixture.thread.id)).toEqual([]);
+      });
+    },
+  );
+
+  it("waits for the running turn when a scheduled /clear comes due mid-turn", async () => {
     await withTestHarness(async (harness) => {
-      const fixture = seedRunnableThread(harness, {
-        hostId: "host-queued-clear",
-        status: "idle",
+      const { thread } = seedRunnableThread(harness, {
+        hostId: "host-scheduled-clear-busy",
+        status: "active",
       });
-      respondToHost(harness, fixture);
-      const queued = await createQueuedMessageForThread(harness.deps, {
+      const sendAt = Date.now() + 60_000;
+      await acceptThreadSendRequest(harness.deps, {
         senderUserId: null,
-        thread: fixture.thread,
-        payload: { input: CLEAR_INPUT },
+        payload: {
+          input: textInput("/clear"),
+          mode: "steer-if-active",
+          sendAt,
+        },
+        thread,
       });
 
-      await sendNextQueuedMessageIfPresent(harness.deps, {
-        threadId: fixture.thread.id,
-      });
-      releaseStaleQueuedMessageDispatchClaims(
-        harness.deps,
-        Date.now() + 60 * 60 * 1000,
-      );
-      await sendNextQueuedMessageIfPresent(harness.deps, {
-        threadId: fixture.thread.id,
+      await runQueuedMessageDispatch(harness.deps, {
+        kind: "time-reached",
+        now: sendAt + 1,
       });
 
-      expect(getQueuedThreadMessage(harness.db, queued.id)).toBeNull();
-      expect(contextClearCount(harness, fixture.thread.id)).toBe(1);
+      expect(
+        listQueuedThreadCommands(harness, "turn.submit", thread.id),
+      ).toHaveLength(0);
+      expect(queuedRows(harness, thread.id)).toEqual([
+        expect.objectContaining({ waitingOn: { kind: "thread-busy" } }),
+      ]);
     });
   });
 });
