@@ -29,6 +29,7 @@ export interface InlineQueuedMessageEditState {
   queuedMessageId: string;
   queuedMessageIndex: number;
   reasoningLevel: ThreadQueuedMessage["reasoningLevel"];
+  reasoningLevelPicked: boolean;
   serviceTier: ThreadQueuedMessage["serviceTier"];
 }
 
@@ -194,6 +195,7 @@ export function useInlineQueuedMessageEditing({
         queuedMessageId,
         queuedMessageIndex,
         reasoningLevel: queuedMessage.reasoningLevel,
+        reasoningLevelPicked: false,
         serviceTier: queuedMessage.serviceTier,
       });
       onBeginEdit?.();

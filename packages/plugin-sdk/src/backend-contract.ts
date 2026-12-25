@@ -662,8 +662,9 @@ export interface PluginDispatchExecution {
 
 /**
  * Where each execution value came from. `explicit` is a user choice,
- * `client-preference` a remembered client default, and null means core
- * resolved it from project/provider defaults. A hook that must not act against
+ * `client-preference` a remembered client default or a reasoning level the
+ * new-thread chooser picked, and null means core resolved it from
+ * project/provider defaults. A hook that must not act against
  * a deliberate choice checks for `explicit` here.
  */
 export interface PluginDispatchExecutionSources {
@@ -2167,6 +2168,25 @@ export interface PluginProviders {
   experimental_chooseNewThreadExecution(
     chooser: NewThreadExecutionChooser,
   ): void;
+  /**
+   * Register the one chooser that picks the reasoning level of a turn on a
+   * thread that already exists (see docs/api_to_audit.md before relying on
+   * it). Core calls it before a message, or an edited message, starts a turn,
+   * and again when it shows the level the next turn would use. It does not
+   * call it for a thread's first message, a message that joins a running
+   * turn, a retry, or compaction. A returned level replaces the level of that
+   * turn, and the turn records it with this plugin's id as
+   * `reasoningLevelChosenBy`. A `null` answer, a throw, a call that outlasts 3
+   * seconds, or a standard level the thread's provider does not list leaves
+   * the level as it was; any other string is accepted, as it is for a message.
+   * At most one chooser is registered
+   * server-wide, with the same rules and errors as
+   * `experimental_chooseNewThreadExecution`; the two are independent
+   * registrations.
+   */
+  experimental_chooseTurnReasoningLevel(
+    chooser: TurnReasoningLevelChooser,
+  ): void;
 }
 
 /**
@@ -2211,6 +2231,40 @@ export type NewThreadExecutionChooser = (
   request: NewThreadExecutionRequest,
   context: { signal: AbortSignal },
 ) => NewThreadExecutionChoice | null | Promise<NewThreadExecutionChoice | null>;
+
+/** The turn a reasoning level is being picked for. */
+export interface TurnReasoningLevelRequest {
+  threadId: string;
+  projectId: string;
+  /** The machine the thread runs on; null when none is known. */
+  hostId: string | null;
+  providerId: string;
+  model: string;
+  /** The level the turn runs at when the chooser answers null. */
+  reasoningLevel: ReasoningLevel;
+  /**
+   * `explicit` when the message or the thread's own setting names the level;
+   * `chooser` when this plugin's chooser picked it, for the new thread or for
+   * an earlier turn, and nobody has named a level since; null for any other
+   * level.
+   */
+  source: "explicit" | "chooser" | null;
+}
+
+export interface TurnReasoningLevelChoice {
+  reasoningLevel: ReasoningLevel;
+  /** One line saying why, for logs and diagnostics. */
+  reason: string;
+}
+
+/**
+ * Answers one turn. `signal` aborts when the 3 second time box elapses.
+ * Return `null` to leave the turn at `request.reasoningLevel`.
+ */
+export type TurnReasoningLevelChooser = (
+  request: TurnReasoningLevelRequest,
+  context: { signal: AbortSignal },
+) => TurnReasoningLevelChoice | null | Promise<TurnReasoningLevelChoice | null>;
 
 /**
  * `threadId` and `projectId` are `null` when bb resolves the environment for a

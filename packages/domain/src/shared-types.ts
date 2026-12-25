@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { jsonObjectSchema } from "./json-value.js";
+import { pluginIdSchema } from "./plugin-id.js";
 
 export const reasoningLevelValues = [
   "none",
@@ -515,6 +516,7 @@ export const resolvedThreadExecutionOptionsSchema =
     reasoningLevel: reasoningLevelSchema,
     permissionMode: permissionModeSchema,
     source: threadExecutionSourceSchema,
+    reasoningLevelChosenBy: pluginIdSchema.optional(),
   });
 export type ResolvedThreadExecutionOptions = z.infer<
   typeof resolvedThreadExecutionOptionsSchema

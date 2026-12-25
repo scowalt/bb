@@ -204,6 +204,51 @@ thread as if no chooser were registered, and bb never fails a create because
 of it. bb logs each applied choice with its `reason`. Pair the chooser with
 the Hide the model picker general setting so people stop choosing by hand.
 
+### `bb.providers.experimental_chooseTurnReasoningLevel` — choosing each turn's reasoning level
+
+A plugin can pick the reasoning level of every later turn of a thread. Register
+the chooser once; bb allows one per server, apart from the new-thread chooser:
+
+```ts
+bb.providers.experimental_chooseTurnReasoningLevel((request) => {
+  if (request.source !== "chooser") return null;
+  return { reasoningLevel: "high", reason: "the weekly pace is low" };
+});
+```
+
+bb calls it when a message or an edited message is about to start a turn on an
+idle thread, including a queued message that became eligible and bb's own
+notices. It also calls it to show the level the next turn would use (a thread's
+default execution options, and the level a fork copies), so a chooser must not
+treat every call as a turn. It does not call it for a thread's first message, a
+message that joins a running turn or waits for one, a retry, or compaction.
+
+The `TurnReasoningLevelRequest` has `threadId`, `projectId`, `hostId` (the
+machine, or `null`), `providerId`, `model`, `reasoningLevel` (what the turn
+runs at if you answer `null`), and `source`:
+
+- `"explicit"`: the message, or the thread's reasoning level override, names the
+  level.
+- `"chooser"`: your plugin's chooser picked the level, for the new thread or for
+  an earlier turn, and nobody has named one since. The example above moves only
+  these threads, so a level someone names always stays.
+- `null`: any other level, such as one that carries over from a turn your
+  chooser did not pick for.
+
+Return a `TurnReasoningLevelChoice` (`reasoningLevel`, `reason`) or `null`.
+
+bb keeps track of this for you, also while your plugin is off or fails to
+answer. Each turn request records `reasoningLevelChosenBy`, the id of the plugin
+whose chooser picked its level, until someone names a level. A thread's default
+execution options and `bb thread show --json` show it too. A fork does not
+inherit it.
+
+The chooser has 3 seconds; its second argument's `signal` aborts at the limit.
+A throw, a timeout, `null`, or a malformed choice leaves the level as it was,
+and so does a standard level the thread's provider does not list. bb accepts any
+other string, as it does for a message. bb never fails a message because of the
+chooser, and logs each level it changes with its `reason`.
+
 ### Native skill and command roots
 
 Declare fixed host-home or folder-relative roots with

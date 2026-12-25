@@ -61,6 +61,7 @@ import {
 } from "../../services/threads/thread-data.js";
 import { listThreadPromptHistory } from "../../services/prompt-history.js";
 import { tryResolveExistingThreadExecutionPlan } from "../../services/threads/thread-execution-plan.js";
+import { previewTurnReasoningLevel } from "../../services/threads/turn-reasoning-level-chooser.js";
 import {
   parseBoundedPositiveOptionalInteger,
   parseInteger,
@@ -456,15 +457,19 @@ export function registerThreadDataRoutes(app: Hono, deps: AppDeps): void {
 
   get(routes.defaultExecutionOptions, async (context) => {
     const threadId = context.req.param("id");
-    requirePublicThread(deps.db, threadId);
-    return context.json(
+    const thread = requirePublicThread(deps.db, threadId);
+    const execution =
       (
         await tryResolveExistingThreadExecutionPlan(deps, {
           executionSource: "client/turn/requested",
           input: {},
           threadId,
         })
-      )?.resolvedExecution ?? null,
+      )?.resolvedExecution ?? null;
+    return context.json(
+      execution === null
+        ? null
+        : await previewTurnReasoningLevel(deps, thread, execution),
     );
   });
 

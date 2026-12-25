@@ -123,6 +123,7 @@ export interface QueuedThreadMessageExecution {
   reasoningLevel: string;
   permissionMode: PermissionMode;
   serviceTier: string;
+  executionInputSources?: QueuedThreadMessageRow["executionInputSources"];
 }
 
 export interface UpdateQueuedThreadMessageInput {
