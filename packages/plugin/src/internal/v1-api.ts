@@ -140,6 +140,14 @@ export const v1Api = {
   "bb.log.warn": { to: "log.warn" },
   "bb.onDispose": { to: "effect", note: "Return the cleanup from ctx.effect." },
   "bb.onInstall": { to: "lifecycle.onInstall" },
+  "bb.providers.experimental_chooseNewThreadExecution": {
+    to: null,
+    note: "Not in the new SDK yet. Keep the plugin that chooses on @get-bb/plugin-sdk.",
+  },
+  "bb.providers.experimental_chooseTurnReasoningLevel": {
+    to: null,
+    note: "Not in the new SDK yet. Keep the plugin that chooses on @get-bb/plugin-sdk.",
+  },
   "bb.providers.experimental_contributeEnv": {
     to: "on",
     note: 'ctx.on("providers/environment", …, { providerId })',

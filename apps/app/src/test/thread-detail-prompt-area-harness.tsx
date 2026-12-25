@@ -184,7 +184,7 @@ vi.mock("@/components/promptbox/FollowUpPromptBox", async () => {
             reasoningLevel: "medium";
           }) => void;
         };
-        reasoning: { value: string };
+        reasoning: { value: string; onChange: (value: string) => void };
         serviceTier?: { value?: string };
         agentOptions?: {
           sections: readonly {
@@ -275,6 +275,14 @@ vi.mock("@/components/promptbox/FollowUpPromptBox", async () => {
           </button>
         ) : null}
         <div data-testid="selected-reasoning">{execution.reasoning.value}</div>
+        <button
+          type="button"
+          onClick={() =>
+            execution.reasoning.onChange(execution.reasoning.value)
+          }
+        >
+          Choose the selected reasoning again
+        </button>
         <div data-testid="selected-service-tier">
           {execution.serviceTier?.value}
         </div>

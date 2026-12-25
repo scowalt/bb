@@ -9,6 +9,7 @@ import {
   tryResolveExistingThreadExecutionPlan,
 } from "./thread-execution-plan.js";
 import { createThreadFromRequest } from "./thread-create.js";
+import { previewTurnReasoningLevel } from "./turn-reasoning-level-chooser.js";
 
 type ThreadForkDeps = LoggedPendingInteractionWorkSessionDeps;
 
@@ -69,7 +70,7 @@ export async function createThreadForkFromRequest(
   const sourceThread = requireForkSourceThread(deps, request.sourceThreadId);
   requireForkCapableProvider(deps, sourceThread);
   const sourceEnvironment = requireSourceEnvironment(deps, sourceThread);
-  const sourceExecution =
+  const storedExecution =
     (
       await tryResolveExistingThreadExecutionPlan(deps, {
         executionSource: "client/thread/start",
@@ -77,6 +78,10 @@ export async function createThreadForkFromRequest(
         threadId: sourceThread.id,
       })
     )?.resolvedExecution ?? null;
+  const sourceExecution =
+    storedExecution === null
+      ? null
+      : await previewTurnReasoningLevel(deps, sourceThread, storedExecution);
   const visibleInput = request.input ?? [];
   const agentContextSeed = request.agentContextSeed ?? [];
   const input: PromptInput[] = [...agentContextSeed, ...visibleInput];

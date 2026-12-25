@@ -73,6 +73,7 @@ import {
 import { acceptThreadSendRequest } from "../../services/threads/thread-send-request.js";
 import { editThreadMessage } from "../../services/threads/thread-edit-message.js";
 import { clearThreadContextOnRequest } from "../../services/threads/thread-context-clear.js";
+import { forgetChosenReasoningLevel } from "../../services/threads/turn-reasoning-level-chooser.js";
 import {
   buildExecutionOptions,
   dispatchThreadUnarchiveCommand,
@@ -436,6 +437,9 @@ export function registerThreadActionRoutes(app: Hono, deps: AppDeps): void {
         "invalid_request",
         "This queued message is grouped with messages that use different execution options; ungroup it first",
       );
+    }
+    if (payload.reasoningLevel !== undefined) {
+      forgetChosenReasoningLevel(deps, thread.id);
     }
     const queuedMessage = toThreadQueuedMessage(result.queuedMessage);
     if (result.rescheduled) {

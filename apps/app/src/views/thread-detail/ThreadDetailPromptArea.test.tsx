@@ -1090,6 +1090,37 @@ describe("ThreadDetailPromptArea", () => {
     });
   });
 
+  it("saves a reasoning pick that matches the queued message's level", async () => {
+    mocks.queuedMessages = [makeQueuedMessage()];
+    const { reasoningLevel } = mocks.queuedMessages[0]!;
+
+    renderPromptArea();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Edit queued message 1" }),
+    );
+    const inlineEditor = within(
+      screen.getByTestId("inline-queued-message-editor"),
+    );
+    fireEvent.click(
+      inlineEditor.getByRole("button", {
+        name: "Choose the selected reasoning again",
+      }),
+    );
+    fireEvent.click(
+      inlineEditor.getByRole("button", { name: "Submit composer" }),
+    );
+
+    await waitFor(() => {
+      expect(mocks.updateQueuedMessageMutateAsync).toHaveBeenCalledWith({
+        expectedUpdatedAt: 1,
+        id: "thr_1",
+        input: [{ type: "text", text: "Already queued", mentions: [] }],
+        queuedMessageId: "qmsg_1",
+        reasoningLevel,
+      });
+    });
+  });
+
   it("exposes the inline queued draft to plugins without dropping attachments", async () => {
     mocks.queuedMessages = [
       makeQueuedMessage({
