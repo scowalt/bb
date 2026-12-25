@@ -782,6 +782,9 @@ function describeThreadTellOutcome(
   if (response.delivery === "queued") {
     return `Thread ${threadId} message queued (${describeQueueWait(response.queuedMessage)}); it dispatches when that clears`;
   }
+  if (response.messageSequence === null) {
+    return `Thread ${threadId} context cleared`;
+  }
   if (response.mode === "steer") return `Thread ${threadId} steered`;
   if (response.mode === "steer-if-supported") {
     return `Thread ${threadId} messaged; a running turn takes it without interrupting the agent's work`;
