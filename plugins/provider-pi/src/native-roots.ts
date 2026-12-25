@@ -242,24 +242,35 @@ async function skillRootAt(target: string): Promise<PiSkillRoot | null> {
   return { path: target, shape: isSkill ? "skill" : "skills" };
 }
 
+interface PackageSkillRoots {
+  selectedByFilter: boolean;
+  roots: PiSkillRoot[];
+}
+
+const NO_PACKAGE_SKILL_ROOTS: PackageSkillRoots = {
+  selectedByFilter: false,
+  roots: [],
+};
+
 async function resolvePackageSkillRoots(
   homeDir: string,
   agentDir: string,
   rawEntry: unknown,
-): Promise<PiSkillRoot[]> {
+): Promise<PackageSkillRoots> {
   const parsed = piPackageEntrySchema.safeParse(rawEntry);
-  if (!parsed.success) return [];
+  if (!parsed.success) return NO_PACKAGE_SKILL_ROOTS;
   const entry =
     typeof parsed.data === "string"
       ? { source: parsed.data, skills: undefined, autoload: true }
       : parsed.data;
   const source = entry.source.trim();
-  if (source.length === 0) return [];
+  if (source.length === 0) return NO_PACKAGE_SKILL_ROOTS;
   const packageRoot = resolvePackageRoot(homeDir, agentDir, source);
-  if (packageRoot === null) return [];
+  if (packageRoot === null) return NO_PACKAGE_SKILL_ROOTS;
   const manifest = await readPackageManifest(packageRoot);
   if (entry.skills !== undefined || entry.autoload === false) {
     const files = await filterPackageSkillFiles({
+      homeDir,
       packageRoot,
       manifestSkills: manifestSkillEntries(manifest),
       filter: {
@@ -267,11 +278,14 @@ async function resolvePackageSkillRoots(
         patterns: entry.skills ?? [],
       },
     });
-    return files.map((file) =>
-      path.basename(file) === "SKILL.md"
-        ? { path: path.dirname(file), shape: "skill" }
-        : { path: file, shape: "skill-file" },
-    );
+    return {
+      selectedByFilter: true,
+      roots: files.map((file) =>
+        path.basename(file) === "SKILL.md"
+          ? { path: path.dirname(file), shape: "skill" }
+          : { path: file, shape: "skill-file" },
+      ),
+    };
   }
   const roots: PiSkillRoot[] = [];
   for (const skillEntry of defaultSkillEntries(manifest)) {
@@ -281,7 +295,15 @@ async function resolvePackageSkillRoots(
     const root = await skillRootAt(target);
     if (root !== null) roots.push(root);
   }
-  return roots;
+  return { selectedByFilter: false, roots };
+}
+
+function sortedByPath(
+  roots: ReadonlyMap<string, PiSkillRootShape>,
+): [string, PiSkillRootShape][] {
+  return [...roots].sort(([left], [right]) =>
+    left < right ? -1 : left > right ? 1 : 0,
+  );
 }
 
 export async function resolvePiNativeRoots(
@@ -289,6 +311,7 @@ export async function resolvePiNativeRoots(
 ): Promise<ExperimentalNativeRootsResolveAnswer> {
   const agentDir = resolvePiAgentDir(args);
   const roots = new Map<string, PiSkillRootShape>();
+  const filteredRoots = new Map<string, PiSkillRootShape>();
   if (agentDir !== path.join(args.homeDir, ...DEFAULT_AGENT_DIR_SEGMENTS)) {
     roots.set(path.resolve(agentDir, "skills"), "skills");
   }
@@ -318,25 +341,28 @@ export async function resolvePiNativeRoots(
     );
   }
   for (const rawEntry of settings?.packages ?? []) {
-    for (const root of await resolvePackageSkillRoots(
+    const resolved = await resolvePackageSkillRoots(
       args.homeDir,
       agentDir,
       rawEntry,
-    )) {
-      if (!roots.has(root.path)) roots.set(root.path, root.shape);
+    );
+    const target = resolved.selectedByFilter ? filteredRoots : roots;
+    for (const root of resolved.roots) {
+      if (!target.has(root.path)) target.set(root.path, root.shape);
     }
   }
+  for (const rootPath of roots.keys()) filteredRoots.delete(rootPath);
   return {
     skills: experimental_filterResolvedNativeRoots(
       {
-        skills: [...roots]
-          .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
-          .map(([rootPath, shape]) => ({
+        skills: [...sortedByPath(roots), ...sortedByPath(filteredRoots)].map(
+          ([rootPath, shape]) => ({
             path: rootPath,
             origin: "user" as const,
             recursive: shape === "skills",
             shape,
-          })),
+          }),
+        ),
       },
       { warn: console.warn },
     ).answer.skills,

@@ -10,6 +10,7 @@ export interface PackageSkillFilter {
 }
 
 interface FilterPackageSkillFilesArgs {
+  homeDir: string;
   packageRoot: string;
   manifestSkills: readonly string[];
   filter: PackageSkillFilter;
@@ -182,14 +183,25 @@ async function collectPackageSkillFiles(
   );
 }
 
+function expandHome(homeDir: string, pattern: string): string {
+  return pattern.replace(
+    /^([!+-]?)~(?=\/|$)/u,
+    (_match, prefix: string) => `${prefix}${toPosix(homeDir)}`,
+  );
+}
+
 export async function filterPackageSkillFiles({
+  homeDir,
   packageRoot,
   manifestSkills,
   filter,
 }: FilterPackageSkillFilesArgs): Promise<string[]> {
   if (filter.patterns.length === 0) return [];
   const files = await collectPackageSkillFiles(packageRoot, manifestSkills);
+  const patterns = filter.patterns.map((pattern) =>
+    expandHome(homeDir, pattern),
+  );
   return filter.autoload
-    ? applyPatterns(packageRoot, files, filter.patterns)
-    : applyOptInPatterns(packageRoot, files, filter.patterns);
+    ? applyPatterns(packageRoot, files, patterns)
+    : applyOptInPatterns(packageRoot, files, patterns);
 }
