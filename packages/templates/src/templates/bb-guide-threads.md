@@ -111,9 +111,12 @@ Spawning:
   `bb thread show` print the value for a child thread.
 
   To collect the latest reply from each child in one message, run
-  `bb thread completion-group open <parent-id> --json`. If you open the group
-  during the parent's turn, bb seals it when that turn ends. You can't add
-  children to a sealed group. Pass the group's `id` as `--completion-group <id>`
+  `bb thread completion-group open <parent-id> --json`. bb automatically seals
+  an open group after the parent's current turn, or after the next turn if the
+  parent is idle when you open the group. The wait limit can seal it sooner.
+  You can't add children to a sealed group.
+
+  Pass the group's `id` as `--completion-group <id>`
   on each `bb thread spawn --parent-self ...` or `bb thread tell <child-id> ...`.
   Use auto notifications. Run `bb thread completion-group seal <parent-id> <id>`
   after the last request, even if some requests failed. In the SDK, use
