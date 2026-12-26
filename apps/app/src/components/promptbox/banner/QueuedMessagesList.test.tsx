@@ -683,41 +683,47 @@ describe("QueuedMessagesList", () => {
     expect(getByRole("dialog")).toBeTruthy();
   });
 
-  it("reveals single-row controls on mouse hover without advertised hover support", async () => {
-    const { container } = renderQueuedMessages([
-      makeQueuedMessage("q_one", "Review results"),
-    ]);
-    expandQueue();
-    const row = container.querySelector("[data-queued-message-row]");
-    const actions = row?.querySelector("[data-queued-message-actions]");
-    if (!row || !actions) throw new Error("Missing queue row or actions");
+  it.each(["mouse hover", "touch"])(
+    "shows wide queue controls on %s even without advertised hover support",
+    async (input) => {
+      const { container } = renderQueuedMessages([
+        makeQueuedMessage("q_one", "Review results"),
+      ]);
+      expandQueue();
+      const row = container.querySelector("[data-queued-message-row]");
+      const actions = row?.querySelector("[data-queued-message-actions]");
+      if (!row || !actions) throw new Error("Missing queue row or actions");
 
-    const compiler = await compile(
-      "@theme { --breakpoint-md: 48rem; } @tailwind utilities;",
-    );
-    const css = compiler.build([...actions.classList]);
-    const style = document.createElement("style");
-    style.textContent = transform({
-      filename: "queue.css",
-      code: Buffer.from(css),
-      include: Features.Nesting,
-    })
-      .code.toString()
-      .replaceAll("(width >= 48rem)", "screen");
-    document.head.append(style);
-    try {
-      fireEvent.mouseOver(row);
-      expect(row.matches(":hover")).toBe(true);
-      const { display, opacity, pointerEvents } = getComputedStyle(actions);
-      expect({ display, opacity, pointerEvents }).toEqual({
-        display: "flex",
-        opacity: "1",
-        pointerEvents: "auto",
-      });
-    } finally {
-      style.remove();
-    }
-  });
+      const compiler = await compile(
+        "@custom-variant md (&); @tailwind utilities;",
+      );
+      const css = compiler.build([...actions.classList]);
+      const style = document.createElement("style");
+      style.textContent = transform({
+        filename: "queue.css",
+        code: Buffer.from(css),
+        include: Features.Nesting,
+      })
+        .code.toString()
+        .replaceAll(
+          "(pointer: coarse)",
+          input === "touch" ? "screen" : "not all",
+        );
+      document.head.append(style);
+      try {
+        if (input === "mouse hover") fireEvent.mouseOver(row);
+        expect(row.matches(":hover")).toBe(input === "mouse hover");
+        const { display, opacity, pointerEvents } = getComputedStyle(actions);
+        expect({ display, opacity, pointerEvents }).toEqual({
+          display: "flex",
+          opacity: "1",
+          pointerEvents: "auto",
+        });
+      } finally {
+        style.remove();
+      }
+    },
+  );
 
   it("expands one row's actions inline and resets them outside the queue", () => {
     const { getByRole, getByText, queryByRole } = renderQueuedMessages([
