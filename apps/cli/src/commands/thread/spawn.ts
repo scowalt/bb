@@ -75,6 +75,7 @@ interface ThreadSpawnCommandOptions extends PromptAttachmentOptions {
   sourceSeqEnd?: string;
   visibility?: string;
   parentNotifications?: string;
+  completionGroup?: string;
   sendAt?: string;
 }
 
@@ -389,6 +390,10 @@ export function registerSpawnCommand(
     )
     .option("--parent-notifications <value>", PARENT_NOTIFICATIONS_HELP)
     .option(
+      "--completion-group <id>",
+      "Include this child's result in the parent's open completion group",
+    )
+    .option(
       "--environment-provider <id>",
       "Run on an environment provider by id (list them with `bb environment providers`)",
     )
@@ -602,6 +607,7 @@ export function registerSpawnCommand(
               ? { senderThreadId: process.env.BB_THREAD_ID }
               : {}),
             ...(parentNotifications ? { parentNotifications } : {}),
+            completionGroupId: opts.completionGroup,
             ...(opts.lifecycleOwnerThread !== undefined
               ? { lifecycleOwnerThreadId: opts.lifecycleOwnerThread }
               : {}),
@@ -627,7 +633,11 @@ export function registerSpawnCommand(
           thread.parentThreadId &&
           thread.parentThreadId === resolveContextThreadId()
         ) {
-          console.log(parentNotificationsPromise(thread.parentNotifications));
+          console.log(
+            opts.completionGroup
+              ? `The result will arrive with completion group ${opts.completionGroup}.`
+              : parentNotificationsPromise(thread.parentNotifications),
+          );
         }
         printThread(thread);
       }),

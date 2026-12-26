@@ -65,9 +65,17 @@ type Missing = {
     : never;
 }[keyof typeof v1Api];
 
+type OldSdkOnly = {
+  [Name in keyof typeof v1Api]: (typeof v1Api)[Name]["to"] extends null
+    ? Name
+    : never;
+}[keyof typeof v1Api];
+
 /** What V1's `useSdk()` had, by the name of the same call in `bb.sdk`. */
 type MissingInApp = {
-  [Name in keyof typeof v1Api]: Name extends `bb.sdk.${infer Path}`
+  [
+    Name in Exclude<keyof typeof v1Api, OldSdkOnly>
+  ]: Name extends `bb.sdk.${infer Path}`
     ? [At<PluginBrowserBbSdk, Path>] extends [never]
       ? never
       : (typeof v1Api)[Name]["to"] extends infer Now extends string
@@ -76,7 +84,7 @@ type MissingInApp = {
           : never
         : Name
     : never;
-}[keyof typeof v1Api];
+}[Exclude<keyof typeof v1Api, OldSdkOnly>];
 
 type PlainName<K> = K extends `experimental_${infer Name}` ? Name : K;
 type Names<T> = T extends unknown
@@ -129,7 +137,9 @@ type Reshaped =
   // Part of definePlugin.
   | "bb.settings.define";
 type LostInput = {
-  [Name in keyof typeof v1Api]: Name extends Reshaped | `bb.sdk.${string}`
+  [Name in Exclude<keyof typeof v1Api, OldSdkOnly>]: Name extends
+    | Reshaped
+    | `bb.sdk.${string}`
     ? never
     : Name extends `${infer S extends keyof V1}.${infer Path}`
       ? [
@@ -142,7 +152,7 @@ type LostInput = {
         ? never
         : Name
       : never;
-}[keyof typeof v1Api];
+}[Exclude<keyof typeof v1Api, OldSdkOnly>];
 
 /** V1 types that no import has under the same name. */
 const plumbing: readonly RegExp[] = [
@@ -158,6 +168,8 @@ const plumbing: readonly RegExp[] = [
   // bb's own setup guide.
   /^InternalDoNotUse/u,
   /^ExperimentalHostSignalEvent$|^ExperimentalFixedTabTargetContract$/u,
+  // Of the choosers that only @get-bb/plugin-sdk has.
+  /^(?:NewThreadExecution|TurnReasoningLevel)(?:Request|Choice|Chooser)$/u,
   // One type for both menus: ComposerMenuItem.
   /^Composer(?:Plus|Send)MenuItem$/u,
 ];
@@ -172,6 +184,12 @@ const sdk = fileURLToPath(new URL("../../../plugin-sdk", import.meta.url));
 describe("V1 coverage", () => {
   it("points every V1 call at something that exists", () => {
     expectTypeOf<Missing>().toBeNever();
+    expectTypeOf<OldSdkOnly>().toEqualTypeOf<
+      | "bb.providers.experimental_chooseNewThreadExecution"
+      | "bb.providers.experimental_chooseTurnReasoningLevel"
+      | "bb.sdk.threads.completionGroups.open"
+      | "bb.sdk.threads.completionGroups.seal"
+    >();
     expectTypeOf<MissingInApp>().toBeNever();
     expectTypeOf<LostInput>().toBeNever();
     expectTypeOf<At<Contexts["app"], "composer.active">>().not.toBeNever();

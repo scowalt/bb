@@ -789,6 +789,12 @@ export interface ThreadsArea {
   /** Experimental: see docs/api_to_audit.md. */
   experimental_environments: ThreadEnvironmentsArea;
   childSummary(args: ThreadStatusArgs): Promise<ThreadChildSummaryResult>;
+  completionGroups: {
+    open(args: ThreadActionArgs): Promise<{ id: string }>;
+    seal(
+      args: ThreadActionArgs & { groupId: string },
+    ): Promise<OperationResponse>;
+  };
   compact(args: ThreadActionArgs): Promise<ThreadCompactResult>;
   cancelPlan(args: ThreadActionArgs): Promise<ThreadBannerActionResult>;
   clearContext(args: ThreadActionArgs): Promise<ThreadBannerActionResult>;
@@ -1048,6 +1054,7 @@ function updateJson(args: ThreadUpdateArgs): UpdateThreadRequest {
 
 function sendJson(args: ThreadSendArgs): SendMessageRequest {
   return {
+    completionGroupId: args.completionGroupId,
     input: args.input,
     mode: args.mode,
     model: args.model,
@@ -1940,6 +1947,26 @@ export function createThreadsArea(args: CreateSdkAreaArgs): ThreadsArea {
           ...signalRequestArgs(input.signal),
         ),
       );
+    },
+    completionGroups: {
+      async open({ threadId, signal }) {
+        return transport.readJson(
+          transport.api.v1.threads[":id"]["completion-groups"].$post(
+            { param: { id: threadId } },
+            ...signalRequestArgs(signal),
+          ),
+        );
+      },
+      async seal({ threadId, groupId, signal }) {
+        return transport.readJson(
+          transport.api.v1.threads[":id"]["completion-groups"][
+            ":groupId"
+          ].seal.$post(
+            { param: { id: threadId, groupId } },
+            ...signalRequestArgs(signal),
+          ),
+        );
+      },
     },
     async send(input) {
       return transport.readJson(

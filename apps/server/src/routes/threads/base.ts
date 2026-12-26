@@ -62,6 +62,7 @@ import { listRunningThreadsWithIntendedHosts } from "../../services/threads/disp
 import { syncThreadTitleToProvider } from "../../services/threads/thread-commands.js";
 import { requestThreadStorageDeletion } from "../../services/threads/thread-lifecycle.js";
 import { createThreadFromRequest } from "../../services/threads/thread-create.js";
+import { requireCompletionGroupCaller } from "../../services/threads/completion-group-membership.js";
 import { createThreadForkFromRequest } from "../../services/threads/thread-fork.js";
 import {
   attributeToVerifiedCaller,
@@ -410,6 +411,12 @@ export function registerThreadBaseRoutes(app: Hono, deps: AppDeps): void {
   });
 
   post(routes.create, async (context, payload) => {
+    if (payload.completionGroupId !== undefined) {
+      requireCompletionGroupCaller(
+        getRequestSource(context),
+        payload.parentThreadId,
+      );
+    }
     if (payload.sectionId) {
       requireThreadSection(deps, payload.sectionId);
     }

@@ -1682,6 +1682,18 @@ export const publicApiRoutes = {
       request: noRequest<PathId>(),
       response: jsonResponse<ThreadChildSummaryResponse>(),
     }),
+    openCompletionGroup: defineRoute({
+      path: "/threads/:id/completion-groups",
+      method: "post",
+      request: noRequest<PathId>(),
+      response: jsonResponse<{ id: string }>(),
+    }),
+    sealCompletionGroup: defineRoute({
+      path: "/threads/:id/completion-groups/:groupId/seal",
+      method: "post",
+      request: noRequest<{ param: { id: string; groupId: string } }>(),
+      response: jsonResponse<OperationResponse>(),
+    }),
     send: defineRoute({
       path: "/threads/:id/send",
       method: "post",

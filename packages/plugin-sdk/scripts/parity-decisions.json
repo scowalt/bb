@@ -455,6 +455,15 @@
     "tests": ["src/testing/__tests__/next-threads.test.ts"]
   },
   {
+    "area": "Threads: completion groups",
+    "disposition": "review",
+    "availability": "unmapped",
+    "entries": [
+      "method bb.sdk.threads.completionGroups.open",
+      "method bb.sdk.threads.completionGroups.seal"
+    ]
+  },
+  {
     "area": "Threads: environment ownership",
     "disposition": "redesign",
     "availability": "available",
