@@ -16,11 +16,12 @@ import { withTestHarness } from "../helpers/test-app.js";
 
 it("keeps existing subagents out of the sidebar when their parent goes hidden", async () => {
   await withTestHarness(async ({ app, db, deps }) => {
-    const seed = (parentThreadId?: string) =>
+    const seed = (parentThreadId: string | null = null) =>
       createThread(db, deps.hub, {
         projectId: PERSONAL_PROJECT_ID,
         providerId: "codex",
         createdByUserId: getOwnerUserId(db),
+        status: "idle",
         parentThreadId,
       });
     const parent = seed();
@@ -36,21 +37,28 @@ it("keeps existing subagents out of the sidebar when their parent goes hidden", 
       );
       return new Set(sidebar.personalProject.threads.map(({ id }) => id));
     };
-    const hide = () =>
-      app.request(`/api/v1/threads/${parent.id}`, {
+    const setVisibility = async (
+      id: string,
+      visibility: "hidden" | "visible",
+    ) => {
+      const response = await app.request(`/api/v1/threads/${id}`, {
         method: "PATCH",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ visibility: "hidden" }),
+        body: JSON.stringify({ visibility }),
       });
+      expect(response.status).toBe(200);
+    };
     expect(await sidebarIds()).toEqual(
       new Set([parent.id, child.id, grandchild.id, other.id]),
     );
-    expect((await hide()).status).toBe(200);
+    await setVisibility(parent.id, "hidden");
     expect(await sidebarIds()).toEqual(new Set([other.id]));
-    const explicitlyVisible = seed(parent.id);
-    expect((await hide()).status).toBe(200);
+    await setVisibility(child.id, "visible");
+    await setVisibility(parent.id, "hidden");
+    expect(await sidebarIds()).toEqual(new Set([other.id, child.id]));
+    await setVisibility(parent.id, "visible");
     expect(await sidebarIds()).toEqual(
-      new Set([other.id, explicitlyVisible.id]),
+      new Set([other.id, child.id, parent.id]),
     );
   });
 });

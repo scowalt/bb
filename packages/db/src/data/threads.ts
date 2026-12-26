@@ -1,4 +1,5 @@
 import {
+  afterCommit,
   prepareCachedQuery,
   prepareCachedQueryVariant,
 } from "../connection.js";
@@ -2435,12 +2436,35 @@ export function updateThread(
   id: string,
   input: UpdateThreadInput,
 ) {
-  const now = Date.now();
-  const existing = db.select().from(threads).where(eq(threads.id, id)).get();
-  if (!existing) {
-    return null;
+  const write = (tx: ThreadWriteConnection) => writeThreadUpdate(tx, id, input);
+  const result =
+    input.visibility === "hidden"
+      ? db.transaction(write, { behavior: "immediate" })
+      : write(db);
+  if (!result) return null;
+  const { updated, changes, hiddenDescendants } = result;
+  if (changes.length > 0) {
+    afterCommit(db, () => {
+      notifier.notifyThread(id, changes, { projectId: updated.projectId });
+      for (const child of hiddenDescendants) {
+        notifier.notifyThread(child.id, ["title-changed"], {
+          projectId: child.projectId,
+        });
+      }
+    });
   }
+  return updated;
+}
+
+function writeThreadUpdate(
+  db: ThreadWriteConnection,
+  id: string,
+  input: UpdateThreadInput,
+) {
+  const existing = getThread(db, id);
+  if (!existing) return null;
   const changes: ThreadChangeKind[] = [];
+  const now = Date.now();
   if ("title" in input || "sectionId" in input) changes.push("title-changed");
   if ("lastReadAt" in input) changes.push("read-state-changed");
   if ("visibility" in input && input.visibility !== existing.visibility) {
@@ -2486,7 +2510,8 @@ export function updateThread(
     .where(eq(threads.id, id))
     .returning()
     .get();
-  if (updated && "title" in input) {
+  if (!updated) return null;
+  if ("title" in input) {
     upsertThreadTitleSearchSegments(db, {
       threadId: updated.id,
       title: updated.title,
@@ -2494,12 +2519,22 @@ export function updateThread(
       updatedAt: now,
     });
   }
-  if (updated && changes.length > 0) {
-    notifier.notifyThread(id, changes, {
-      projectId: existing.projectId,
-    });
+  if (existing.visibility !== "visible" || input.visibility !== "hidden") {
+    return { updated, changes, hiddenDescendants: [] };
   }
-  return updated ?? null;
+  const [tree] = listThreadDescendants(db, [id], {
+    includeArchived: false,
+    includeHidden: false,
+  });
+  const hiddenDescendants = tree?.descendantIds.length
+    ? db
+        .update(threads)
+        .set({ visibility: "hidden", updatedAt: now })
+        .where(inArray(threads.id, tree.descendantIds))
+        .returning({ id: threads.id, projectId: threads.projectId })
+        .all()
+    : [];
+  return { updated, changes, hiddenDescendants };
 }
 
 export interface ThreadExecutionOverride {
