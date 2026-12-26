@@ -230,6 +230,16 @@ function pair(harness: TestAppHarness, parentTurnId?: string) {
   };
 }
 
+async function stopChildTurn(harness: TestAppHarness, threadId: string) {
+  seedTurnStarted(harness.deps, { threadId, turnId: "stopped" });
+  await runThreadLifecycle(harness.deps, threadId, {
+    type: "stop.finalized",
+    fence: true,
+    now: Date.now(),
+    providerCheckpointId: null,
+  });
+}
+
 describe("native completion groups", () => {
   it("delivers both results once across restart, even when a child finishes before seal", async () => {
     await withTestHarness(async (harness) => {
@@ -449,14 +459,7 @@ describe("native completion groups", () => {
         threadId: group.parent.id,
         move: "run.preparing",
       });
-      const threadId = group.child.id;
-      seedTurnStarted(harness.deps, { threadId, turnId: "stopped" });
-      await runThreadLifecycle(harness.deps, threadId, {
-        type: "stop.finalized",
-        fence: true,
-        now: Date.now(),
-        providerCheckpointId: null,
-      });
+      await stopChildTurn(harness, group.child.id);
       group.seal();
       startCompletionGroups(harness.deps);
       await vi.advanceTimersByTimeAsync(10_000);
@@ -508,6 +511,115 @@ describe("native completion groups", () => {
       await group.waitForNotice("Corrected draft");
       expect(group.notices()[0]).toContain("Links verified");
       expect(group.notices()[0]).not.toContain("First draft");
+    });
+  });
+
+  it.each(["stopped", "failed", "interrupted", "empty"] as const)(
+    "keeps a held reply when the follow-up is %s, even across a restart",
+    async (ending) => {
+      await withTestHarness(async (harness) => {
+        const group = pair(harness);
+        removeCompletionGroupMember(
+          harness.db,
+          group.group.id,
+          group.second.id,
+        );
+        const threadId = group.child.id;
+        await group.finish(group.child, "Answer one");
+        expect(group.notices()).toEqual([]);
+        moveThreadStatus(harness.deps, { threadId, move: "run.started" });
+        if (ending === "stopped") {
+          await stopChildTurn(harness, threadId);
+        } else {
+          await postChildTurn(harness, {
+            ...group,
+            turn: {
+              turnId: "follow-up",
+              ...(ending === "empty" ? {} : { status: ending }),
+              messages: [
+                { text: "Unfinished work" },
+                ...(ending === "empty" ? [{ text: "\t " }] : []),
+                { text: "Nested work", parentToolCallId: "spawn-1" },
+              ],
+            },
+          });
+        }
+        const urgent = ending === "failed" || ending === "interrupted";
+        if (urgent) await group.waitForNotice(ending);
+        else expect(group.notices()).toEqual([]);
+        group.seal();
+        startCompletionGroups(harness.deps);
+        await vi.advanceTimersByTimeAsync(10_000);
+        await vi.waitFor(() => {
+          const notices = group.notices();
+          expect(notices.at(-1) ?? "").toContain("Answer one");
+          expect(notices).toHaveLength(urgent ? 2 : 1);
+          expect(notices.at(-1)).not.toMatch(
+            /Unfinished work|Nested work|failed|interrupted/,
+          );
+        });
+      });
+    },
+  );
+
+  it("links a long held reply to its original message after a stop", async () => {
+    await withTestHarness(async (harness) => {
+      const group = pair(harness);
+      const threadId = group.child.id;
+      await group.finish(group.child, `First answer ${"x".repeat(12_000)}`);
+      const reply = listEvents(harness.db, { threadId }).find(
+        (event) => event.type === "item/completed",
+      );
+      expect(reply).toBeDefined();
+      moveThreadStatus(harness.deps, { threadId, move: "run.started" });
+      await stopChildTurn(harness, threadId);
+      await group.finish(group.second, "Second answer");
+      group.seal();
+      await vi.advanceTimersByTimeAsync(5_000);
+      await group.waitForNotice("Second answer");
+      const report = group.notices()[0];
+      expect(report).toContain("First answer");
+      expect(report).toContain(
+        `bb thread log ${threadId} --message ${reply?.sequence}`,
+      );
+      expect(report).not.toContain("bb thread output");
+    });
+  });
+
+  it("includes the held reply when the deadline cuts off a follow-up", async () => {
+    await withTestHarness(async (harness) => {
+      const group = pair(harness);
+      const threadId = group.child.id;
+      await group.finish(group.child, "First pass");
+      moveThreadStatus(harness.deps, { threadId, move: "run.started" });
+      seedTurnStarted(harness.deps, { threadId, turnId: "still-running" });
+      await group.finish(group.second, "Other review");
+      group.seal();
+      await vi.advanceTimersByTimeAsync(31 * 60_000);
+      await group.waitForNotice("1 of 2");
+      expect(group.notices()[0]).toContain("First pass");
+      expect(group.notices()[0]).toContain("not final");
+    });
+  });
+
+  it("never recovers a reply from before this membership", async () => {
+    await withTestHarness(async (harness) => {
+      const group = pair(harness);
+      const threadId = group.child.id;
+      await group.finish(group.child, "Previous group");
+      removeCompletionGroupMember(harness.db, group.group.id, threadId);
+      addCompletionGroupMember(harness.db, {
+        threadId,
+        groupId: group.group.id,
+        afterSequence: getLatestThreadSequence(harness.db, { threadId }),
+      });
+      moveThreadStatus(harness.deps, { threadId, move: "run.started" });
+      await stopChildTurn(harness, threadId);
+      await group.finish(group.second, "Current group");
+      group.seal();
+      await vi.advanceTimersByTimeAsync(5_000);
+      await group.waitForNotice("Current group");
+      expect(group.notices()[0]).not.toContain("Previous group");
     });
   });
 
