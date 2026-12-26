@@ -55,6 +55,7 @@ import {
 import { createThreadId } from "../ids.js";
 import { createOrderKeyBetween } from "./order-keys.js";
 import { insertThreadPluginMetadata } from "./thread-plugin-metadata.js";
+import { addCompletionGroupMember } from "./completion-groups.js";
 
 type ThreadWriteConnection = DbConnection | DbTransaction;
 
@@ -341,6 +342,7 @@ export interface CreateThreadInput {
   startupContext?: string;
   visibility?: ThreadVisibility;
   parentNotifications?: ThreadParentNotifications;
+  completionGroupId?: string;
 }
 
 export class InvalidLifecycleOwnerError extends Error {
@@ -441,6 +443,13 @@ export function createThread(
           threadId: createdThread.id,
           pluginId: input.pluginMetadata.pluginId,
           metadata: input.pluginMetadata.metadata,
+        });
+      }
+      if (input.completionGroupId !== undefined) {
+        addCompletionGroupMember(tx, {
+          threadId: createdThread.id,
+          groupId: input.completionGroupId,
+          afterSequence: 0,
         });
       }
       return createdThread;

@@ -67,6 +67,12 @@ the most-parsed commands ends with the same shape.
   bb thread spawn ... --json
     the created thread: {id, status, title, projectId, environmentId, ...}
 
+  bb thread completion-group open <parent-id> --json
+    {id}
+
+  bb thread completion-group seal <parent-id> <group-id> --json
+    {ok: true, progress: "complete"}
+
   bb thread tell <id> ... --json
     {threadId, ...delivery outcome}
 

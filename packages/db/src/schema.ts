@@ -950,6 +950,34 @@ export const threads = sqliteTable(
   ],
 );
 
+export const completionGroups = sqliteTable(
+  "completion_groups",
+  {
+    id: text("id").primaryKey(),
+    parentThreadId: text("parent_thread_id")
+      .notNull()
+      .references(() => threads.id, { onDelete: "cascade" }),
+    parentTurnId: text("parent_turn_id"),
+    openedAt: integer("opened_at").notNull(),
+    sealedAt: integer("sealed_at"),
+    firstFinishedAt: integer("first_finished_at"),
+  },
+  (table) => [index("completion_groups_parent_idx").on(table.parentThreadId)],
+);
+
+export const completionGroupMembers = sqliteTable(
+  "completion_group_members",
+  {
+    threadId: text("thread_id").primaryKey(),
+    groupId: text("group_id")
+      .notNull()
+      .references(() => completionGroups.id, { onDelete: "cascade" }),
+    afterSequence: integer("after_sequence").notNull(),
+    notifiedSequence: integer("notified_sequence"),
+  },
+  (table) => [index("completion_group_members_group_idx").on(table.groupId)],
+);
+
 export const threadTurnRequests = sqliteTable(
   "thread_turn_requests",
   {

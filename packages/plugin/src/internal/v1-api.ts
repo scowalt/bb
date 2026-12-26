@@ -2,8 +2,8 @@
 // this, and a test keeps it complete and checks each target against the types.
 
 export interface V1Replacement {
-  /** A path on `ctx`. */
-  readonly to: string;
+  /** A path on `ctx`. Null for the calls that only @get-bb/plugin-sdk has. */
+  readonly to: string | null;
   readonly note?: string;
 }
 
@@ -535,6 +535,14 @@ export const v1Api = {
   "bb.sdk.threads.clearContext": { to: "threads.clearContext" },
   "bb.sdk.threads.clearGoal": { to: "threads.clearGoal" },
   "bb.sdk.threads.compact": { to: "threads.compact" },
+  "bb.sdk.threads.completionGroups.open": {
+    to: null,
+    note: "Keep plugins that use completion groups on @get-bb/plugin-sdk.",
+  },
+  "bb.sdk.threads.completionGroups.seal": {
+    to: null,
+    note: "Keep plugins that use completion groups on @get-bb/plugin-sdk.",
+  },
   "bb.sdk.threads.context": { to: "threads.context" },
   "bb.sdk.threads.conversationOutline": { to: "threads.timeline.outline" },
   "bb.sdk.threads.count": { to: "threads.count" },
