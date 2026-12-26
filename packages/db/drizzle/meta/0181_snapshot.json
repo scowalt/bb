@@ -616,6 +616,13 @@
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
+        },
+        "notified_sequence": {
+          "name": "notified_sequence",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
         }
       },
       "indexes": {

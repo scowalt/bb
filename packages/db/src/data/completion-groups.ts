@@ -79,9 +79,24 @@ export function deleteCompletionGroup(db: DbQueryConnection, id: string) {
 
 export function addCompletionGroupMember(
   db: DbQueryConnection,
-  member: CompletionGroupMember,
+  member: typeof completionGroupMembers.$inferInsert,
 ) {
   db.insert(completionGroupMembers).values(member).run();
+}
+
+export function recordCompletionGroupNotice(
+  db: DbQueryConnection,
+  args: { groupId: string; threadId: string; sequence: number },
+) {
+  db.update(completionGroupMembers)
+    .set({ notifiedSequence: args.sequence })
+    .where(
+      and(
+        eq(completionGroupMembers.groupId, args.groupId),
+        eq(completionGroupMembers.threadId, args.threadId),
+      ),
+    )
+    .run();
 }
 
 export function getCompletionGroupMembership(

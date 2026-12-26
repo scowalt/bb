@@ -26,6 +26,7 @@ import {
 } from "@bb/host-daemon-contract";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { internalAuthHeaders } from "../helpers/commands.js";
+import { moveThreadStatus } from "../helpers/thread-status.js";
 import {
   seedQueuedMessage,
   seedStoredEvent,
@@ -39,6 +40,7 @@ import { listEvents } from "@bb/db/testing";
 
 interface ChildTurn {
   turnId: string;
+  status?: "failed" | "interrupted";
   compacted?: boolean;
   messages: { text: string; parentToolCallId?: string }[];
 }
@@ -115,7 +117,7 @@ function childTurnEvents(
         threadId: childId,
         providerThreadId,
         scope,
-        status: "completed" as const,
+        status: turn.status ?? ("completed" as const),
       },
     },
   ];
@@ -380,6 +382,55 @@ describe("native completion groups", () => {
       group.seal();
       await vi.advanceTimersByTimeAsync(6 * 60_000);
       await group.waitForNotice("1 of 2");
+    });
+  });
+
+  it.each(["failed", "interrupted"] as const)(
+    "does not repeat a lone child's %s notice after restart",
+    async (status) => {
+      await withTestHarness(async (harness) => {
+        const group = pair(harness);
+        removeCompletionGroupMember(
+          harness.db,
+          group.group.id,
+          group.second.id,
+        );
+        await postChildTurn(harness, {
+          ...group,
+          turn: { turnId: "early", status, messages: [] },
+        });
+        await group.waitForNotice(status);
+        group.seal();
+        startCompletionGroups(harness.deps);
+        await vi.advanceTimersByTimeAsync(10_000);
+        expect(getCompletionGroup(harness.db, group.group.id)).toBeUndefined();
+        await group.waitForNotice(status);
+      });
+    },
+  );
+
+  it("still delivers a new result after an urgent failure notice", async () => {
+    await withTestHarness(async (harness) => {
+      const group = pair(harness);
+      removeCompletionGroupMember(harness.db, group.group.id, group.second.id);
+      await postChildTurn(harness, {
+        ...group,
+        turn: { turnId: "early", status: "failed", messages: [] },
+      });
+      await group.waitForNotice("failed");
+      moveThreadStatus(harness.deps, {
+        threadId: group.child.id,
+        move: "run.started",
+      });
+      await group.finish(group.child, "Recovered on retry");
+      group.seal();
+      await vi.advanceTimersByTimeAsync(5_000);
+      await vi.waitFor(() =>
+        expect(group.notices()).toEqual([
+          expect.stringContaining("failed"),
+          expect.stringContaining("Recovered on retry"),
+        ]),
+      );
     });
   });
 

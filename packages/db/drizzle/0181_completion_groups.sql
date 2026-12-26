@@ -2,6 +2,7 @@ CREATE TABLE IF NOT EXISTS `completion_group_members` (
 	`thread_id` text PRIMARY KEY NOT NULL,
 	`group_id` text NOT NULL,
 	`after_sequence` integer NOT NULL,
+	`notified_sequence` integer,
 	FOREIGN KEY (`group_id`) REFERENCES `completion_groups`(`id`) ON UPDATE no action ON DELETE cascade
 );
 --> statement-breakpoint

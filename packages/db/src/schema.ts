@@ -859,6 +859,7 @@ export const completionGroupMembers = sqliteTable(
       .notNull()
       .references(() => completionGroups.id, { onDelete: "cascade" }),
     afterSequence: integer("after_sequence").notNull(),
+    notifiedSequence: integer("notified_sequence"),
   },
   (table) => [index("completion_group_members_group_idx").on(table.groupId)],
 );

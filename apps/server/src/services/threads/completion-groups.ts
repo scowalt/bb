@@ -152,18 +152,19 @@ class CompletionGroups {
       }
       sealOpenCompletionGroup(db, id);
     }
-    if (!members.length) {
+    if (waiting && now < watch.deadline) {
+      this.schedule(id, watch, Infinity);
+      return;
+    }
+    const report = members.length ? completionGroupReport(db, members) : null;
+    if (!report) {
       this.watches.delete(id);
       deleteCompletionGroup(db, id);
       this.deps.hub.notifyThread(parentThreadId, ["queue-changed"]);
       return;
     }
-    if (waiting && now < watch.deadline) {
-      this.schedule(id, watch, Infinity);
-      return;
-    }
     await queueParentSystemMessage(this.deps, {
-      ...completionGroupReport(db, members),
+      ...report,
       parentThreadId,
       claim: (tx) =>
         this.watches.get(id) === watch && deleteCompletionGroup(tx, id),

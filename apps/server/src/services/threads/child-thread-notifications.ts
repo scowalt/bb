@@ -8,8 +8,10 @@ import {
 } from "@bb/domain";
 import {
   getCompletionGroupMembership,
+  getLatestThreadSequence,
   getThread,
   listActiveBackgroundTaskCountsByThreadIds,
+  recordCompletionGroupNotice,
 } from "@bb/db";
 import { renderTemplate } from "@bb/templates";
 import { z } from "zod";
@@ -478,12 +480,20 @@ async function queueChildThreadTurnNotificationBatchItem(
   deps: LoggedPendingInteractionWorkSessionDeps,
   args: QueueChildThreadTurnNotificationArgs,
 ): Promise<void> {
-  if (
-    args.turnStatus === "completed" &&
-    getCompletionGroupMembership(deps.db, args.childThread.id)
-      ?.parentThreadId === args.parentThreadId
-  )
-    return;
+  const threadId = args.childThread.id;
+  const membership = getCompletionGroupMembership(deps.db, threadId);
+  const groupId =
+    membership?.parentThreadId === args.parentThreadId
+      ? membership.groupId
+      : null;
+  if (groupId && args.turnStatus === "completed") return;
+  const notice = groupId
+    ? {
+        groupId,
+        threadId,
+        sequence: getLatestThreadSequence(deps.db, { threadId }),
+      }
+    : null;
   const parentThread = getThread(deps.db, args.parentThreadId);
   if (
     !parentThread ||
@@ -512,7 +522,8 @@ async function queueChildThreadTurnNotificationBatchItem(
     {
       coalesceKey: CHILD_THREAD_TURN_NOTIFICATION_COALESCE_KEY,
       execution,
-      merge: (previous) => {
+      merge: (previous, tx) => {
+        if (notice) recordCompletionGroupNotice(tx, notice);
         const items = mergeChildThreadTurnNotificationItem(
           previous ?? [],
           item,

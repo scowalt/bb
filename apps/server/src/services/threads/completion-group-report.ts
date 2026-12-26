@@ -35,7 +35,12 @@ export function running(thread: Thread) {
 
 type Member =
   | { kind: "unavailable"; threadId: string }
-  | { kind: "waiting" | "finished"; thread: Thread; afterSequence: number };
+  | {
+      kind: "waiting" | "finished";
+      thread: Thread;
+      afterSequence: number;
+      notifiedSequence: number | null;
+    };
 
 export function inspectCompletionGroup(
   db: DbConnection,
@@ -51,7 +56,11 @@ export function inspectCompletionGroup(
       .map((row) => row.threadId),
   );
   return members.map(
-    ({ threadId, afterSequence }: CompletionGroupMember): Member => {
+    ({
+      threadId,
+      afterSequence,
+      notifiedSequence,
+    }: CompletionGroupMember): Member => {
       watching.add(threadId);
       const thread = getThread(db, threadId);
       if (
@@ -78,7 +87,12 @@ export function inspectCompletionGroup(
               return true;
             },
           ));
-      return { kind: waiting ? "waiting" : "finished", thread, afterSequence };
+      return {
+        kind: waiting ? "waiting" : "finished",
+        thread,
+        afterSequence,
+        notifiedSequence,
+      };
     },
   );
 }
@@ -99,6 +113,7 @@ function result(
   if (event?.type !== "turn/completed") return null;
   return {
     status: event.status,
+    sequence: turn.completedSequence,
     output: getTurnFinalOutput(db, { threadId, turnId: turn.turnId }),
   };
 }
@@ -133,6 +148,11 @@ export function completionGroupReport(db: DbConnection, members: Member[]) {
     const status =
       thread.status === "error" ? "failed" : (last?.status ?? "interrupted");
     if (member.kind === "finished" && members.length === 1) {
+      if (
+        member.notifiedSequence !== null &&
+        (!last || last.sequence <= member.notifiedSequence)
+      )
+        return null;
       const items: ChildThreadTurnNotificationBatchItem[] = [
         {
           childThread: thread,

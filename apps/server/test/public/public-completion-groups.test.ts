@@ -84,8 +84,18 @@ describe("thread completion group API", () => {
       expect(sent.status, await sent.clone().text()).toBe(200);
       expect(listCompletionGroupMembers(harness.db, id)).toEqual(
         expect.arrayContaining([
-          { threadId: created.id, groupId: id, afterSequence: 0 },
-          { threadId: child.id, groupId: id, afterSequence: 2 },
+          {
+            threadId: created.id,
+            groupId: id,
+            afterSequence: 0,
+            notifiedSequence: null,
+          },
+          {
+            threadId: child.id,
+            groupId: id,
+            afterSequence: 2,
+            notifiedSequence: null,
+          },
         ]),
       );
       expect(await readJson(await seal(id))).toEqual({
