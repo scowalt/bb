@@ -676,6 +676,44 @@ describe("bb thread spawn command output", () => {
     );
   });
 
+  it("includes the open completion group in the child creation request", async () => {
+    vi.stubEnv("BB_THREAD_ID", "thr_parent");
+    const post = vi.fn(async () =>
+      fixtures.makeThread({
+        id: "thr_child",
+        parentThreadId: "thr_parent",
+        projectId: "proj-1",
+        providerId: "codex",
+      }),
+    );
+    stubServerApi({ "v1.threads.$post": post });
+    await runCommand(
+      [
+        "thread",
+        "spawn",
+        "--project",
+        "proj-1",
+        "--parent-self",
+        "--prompt",
+        "Review",
+        "--provider",
+        "codex",
+        "--model",
+        "gpt-5",
+        "--completion-group",
+        "cgrp_reviews",
+        "--json",
+      ],
+      register,
+    );
+    expect(post).toHaveBeenCalledWith({
+      json: expect.objectContaining({
+        parentThreadId: "thr_parent",
+        completionGroupId: "cgrp_reviews",
+      }),
+    });
+  });
+
   it("bb thread spawn rejects --parent-self without BB_THREAD_ID", async () => {
     const post = vi.fn(async () =>
       fixtures.makeThread({

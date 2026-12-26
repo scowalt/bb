@@ -6,6 +6,8 @@ import {
 } from "../environments/path-admission.js";
 import {
   FORK_HISTORY_COPY_MARK,
+  getCompletionGroupMembership,
+  removeCompletionGroupMember,
   getEnvironment,
   getThread,
   listThreadIdsCopyingForkHistory,
@@ -360,6 +362,9 @@ function requireLiveSourceThread(
  * later drain (or a later server) can start it.
  */
 function discardUnstartedThread(deps: ThreadCreateDeps, thread: Thread): void {
+  const membership = getCompletionGroupMembership(deps.db, thread.id);
+  if (membership)
+    removeCompletionGroupMember(deps.db, membership.groupId, thread.id);
   emitPluginThreadDeleted({
     ...thread,
     deletedAt: Date.now(),

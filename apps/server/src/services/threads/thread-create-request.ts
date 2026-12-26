@@ -36,6 +36,7 @@ export interface ThreadCreateServiceRequestInput {
   parentThreadId?: string;
   senderThreadId?: CreateThreadRequest["senderThreadId"];
   parentNotifications?: ThreadParentNotifications;
+  completionGroupId?: string;
   lifecycleOwnerThreadId?: string;
   permissionMode?: CreateThreadRequest["permissionMode"];
   projectId: string;
