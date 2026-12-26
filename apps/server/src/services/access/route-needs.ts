@@ -341,6 +341,8 @@ export const routeNeeds: RouteNeeds<typeof publicApiRoutes> = {
     },
     delete: thread("admin"),
     childSummary: thread("viewer"),
+    openCompletionGroup: thread("editor"),
+    sealCompletionGroup: thread("editor"),
     send: thread("editor"),
     editMessage: thread("editor"),
     retry: thread("editor"),

@@ -369,10 +369,12 @@ const OPTIONAL_SERVER_FIELD_GROUPS: readonly OptionalServerFieldGroup[] = [
   },
   {
     reason:
-      "Thread creation may omit visibility and parentNotifications; the server fills visible and auto at the creation boundary.",
+      "Child visibility and notifications inherit server defaults. Only grouped spawns and follow-ups specify a completion group for the parent report.",
     fields: [
       "createThreadRequestSchema.visibility",
       "createThreadRequestSchema.parentNotifications",
+      "createThreadRequestSchema.completionGroupId",
+      "sendMessageRequestSchema.completionGroupId",
     ],
   },
   {

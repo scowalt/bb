@@ -1,4 +1,8 @@
-import { createQueuedThreadMessageInTransaction, getThread } from "@bb/db";
+import {
+  createQueuedThreadMessageInTransaction,
+  getThread,
+  type DbTransaction,
+} from "@bb/db";
 import type {
   PromptInput,
   PromptMentionResource,
@@ -21,6 +25,7 @@ export interface ParentSystemMessageTaxonomy {
 interface QueueParentSystemMessageArgs extends ParentSystemMessageTaxonomy {
   input: PromptInput[];
   parentThreadId: string;
+  claim?: (tx: DbTransaction) => boolean;
 }
 
 export interface ParentSystemRenderedMention {
@@ -178,6 +183,7 @@ async function insertParentSystemMessage(
   const row = deps.db.transaction(
     (tx) => {
       if (!isWritableParent(getThread(tx, args.parentThreadId))) return null;
+      if (args.claim && !args.claim(tx)) return null;
       return createQueuedThreadMessageInTransaction(tx, {
         threadId: args.parentThreadId,
         content: args.input,

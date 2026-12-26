@@ -15,6 +15,7 @@ import { ApiError } from "../../errors.js";
 import { emitPluginThreadCreated } from "../plugins/plugin-thread-events.js";
 import type { ThreadCreateServiceRequest } from "./thread-create-request.js";
 import { sanitizeGeneratedBranchSlug } from "./title-generation.js";
+import { requireOpenCompletionGroup } from "./completion-group-membership.js";
 
 type EnvironmentProvisionCommand = Extract<
   HostDaemonCommand,
@@ -97,6 +98,10 @@ export function createThreadRecord(
     throw new ApiError(404, "section_not_found", "Section not found");
   }
 
+  const { completionGroupId } = args.request;
+  if (completionGroupId !== undefined) {
+    requireOpenCompletionGroup(deps.db, completionGroupId, args.request);
+  }
   try {
     const thread = createThread(deps.db, deps.hub, {
       projectId: args.request.projectId,
@@ -115,6 +120,7 @@ export function createThreadRecord(
       pluginMetadata: args.request.pluginMetadata,
       visibility: args.request.visibility,
       parentNotifications: args.request.parentNotifications,
+      completionGroupId,
       // Every thread starts `pending`, with no exception to parameterise.
       // Creation is unhooked and provisions nothing; admission happens at the
       // first message's dispatch attempt, and clearing it is what moves the
