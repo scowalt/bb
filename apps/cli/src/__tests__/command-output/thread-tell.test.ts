@@ -25,6 +25,62 @@ describe("bb thread tell command output", () => {
   const register: CommandRegistrar = (program) =>
     registerThreadCommands(program, () => "http://server");
 
+  it("opens a group, sends a follow-up and seals the same group", async () => {
+    const open = vi.fn(async () => ({ id: "cgrp_reviews" }));
+    const send = vi.fn(async () => ({ ok: true, delivery: "sent" }));
+    const seal = vi.fn(async () => ({ ok: true, progress: "complete" }));
+    stubServerApi({
+      "v1.threads.:id.completion-groups.$post": open,
+      "v1.threads.:id.send.$post": send,
+      "v1.threads.:id.completion-groups.:groupId.seal.$post": seal,
+    });
+    vi.stubEnv("BB_THREAD_ID", "thr_parent");
+    await runCommand(
+      ["thread", "completion-group", "open", "thr_parent", "--json"],
+      register,
+    );
+    expect(open).toHaveBeenCalledWith({ param: { id: "thr_parent" } });
+    expect(
+      JSON.parse(String(vi.mocked(console.log).mock.calls[0]?.[0])),
+    ).toEqual({ id: "cgrp_reviews" });
+    await runCommand(
+      [
+        "thread",
+        "tell",
+        "thr_child",
+        "Follow up",
+        "--completion-group",
+        "cgrp_reviews",
+        "--json",
+      ],
+      register,
+    );
+    expect(send).toHaveBeenCalledWith(
+      {
+        param: { id: "thr_child" },
+        json: expect.objectContaining({
+          completionGroupId: "cgrp_reviews",
+          senderThreadId: "thr_parent",
+        }),
+      },
+      sendOptions,
+    );
+    await runCommand(
+      [
+        "thread",
+        "completion-group",
+        "seal",
+        "thr_parent",
+        "cgrp_reviews",
+        "--json",
+      ],
+      register,
+    );
+    expect(seal).toHaveBeenCalledWith({
+      param: { id: "thr_parent", groupId: "cgrp_reviews" },
+    });
+  });
+
   it("bb thread tell --json prints the raw response plus thread id", async () => {
     const post = vi.fn(async () => ({ ok: true, delivery: "sent" }));
     stubServerApi({ "v1.threads.:id.send.$post": post });

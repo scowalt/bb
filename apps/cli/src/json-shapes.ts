@@ -12,6 +12,8 @@ export const JSON_SHAPE_BY_COMMAND_PATH: Readonly<Record<string, string>> = {
     "{ok, threadId, alreadyArchived, archivedAt, archivedThreadIds}    (archivedThreadIds lists only threads this call archived)",
   "thread spawn":
     "the created thread: {id, status, title, projectId, environmentId, ...}",
+  "thread completion-group open": "{id}",
+  "thread completion-group seal": '{ok: true, progress: "complete"}',
   "thread wait": "{threadId, matched: true, target}",
   "thread search":
     "{active: {total, totalCapped, results}, archived: {total, totalCapped, results}}    (total counts matching threads up to 100; totalCapped is true when more match)",

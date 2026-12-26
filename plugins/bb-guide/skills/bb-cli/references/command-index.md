@@ -252,6 +252,9 @@ It lists primary and selected-only models. Use `--selected-model <model-id>` to 
 - `bb thread retry`
 - `bb thread stop`
 - `bb thread compact`
+- `bb thread completion-group`
+- `bb thread completion-group open`
+- `bb thread completion-group seal`
 - `bb thread context`
 - `bb thread commands`
 - `bb thread options`

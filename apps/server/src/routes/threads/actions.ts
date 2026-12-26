@@ -83,6 +83,11 @@ import {
 } from "../../services/threads/thread-send.js";
 import { acceptThreadSendRequest } from "../../services/threads/thread-send-request.js";
 import { isServerPlacedProvider } from "../../services/threads/server-placed-thread.js";
+import { requireCompletionGroupCaller } from "../../services/threads/completion-group-membership.js";
+import {
+  openCompletionGroup,
+  sealCompletionGroup,
+} from "../../services/threads/completion-groups.js";
 import { editThreadMessage } from "../../services/threads/thread-edit-message.js";
 import { clearThreadContextOnRequest } from "../../services/threads/thread-context-clear.js";
 import { forgetChosenReasoningLevel } from "../../services/threads/turn-reasoning-level-chooser.js";
@@ -244,12 +249,30 @@ export function registerThreadActionRoutes(app: Hono, deps: AppDeps): void {
   });
   const routes = publicApiRoutes.threads;
 
+  post(routes.openCompletionGroup, (context) => {
+    const parent = requirePublicThread(deps.db, context.req.param("id"));
+    requireCompletionGroupCaller(getRequestSource(context), parent.id);
+    return context.json(openCompletionGroup(deps, parent.id));
+  });
+  post(routes.sealCompletionGroup, (context) => {
+    const parent = requirePublicThread(deps.db, context.req.param("id"));
+    requireCompletionGroupCaller(getRequestSource(context), parent.id);
+    sealCompletionGroup(deps, parent.id, context.req.param("groupId"));
+    return context.json(operationComplete());
+  });
+
   // Runs each `Idempotency-Key` once, so a re-sent request gets the first
   // attempt's result instead of queueing a copy (#8730). A failed send is
   // forgotten at once; a finished one after the replay window.
   const keyedSends = new Map<string, Promise<SendMessageResponse>>();
   post(routes.send, async (context, payload) => {
     const thread = requirePublicThread(deps.db, context.req.param("id"));
+    if (payload.completionGroupId !== undefined) {
+      requireCompletionGroupCaller(
+        getRequestSource(context),
+        thread.parentThreadId,
+      );
+    }
     const attributedPayload = {
       ...payload,
       ...attributeToVerifiedCaller(deps.logger, getRequestSource(context), {

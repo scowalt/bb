@@ -2,6 +2,7 @@ export * from "./access-credentials.js";
 export * from "./app-settings.js";
 export * from "./app-theme.js";
 export * from "./auth-api-keys.js";
+export * from "./completion-groups.js";
 export * from "./environment-hook-operations.js";
 export * from "./environment-variables.js";
 export * from "./environments.js";

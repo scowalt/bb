@@ -124,7 +124,7 @@ function writePackage(packageRoot: string, pi?: unknown): void {
 async function resolvedSkillRoots(): Promise<
   { path: string; shape: string; recursive: boolean }[]
 > {
-  const parsed = experimental_nativeRootsResolveOutputSchema.parse(
+  const parsed = nativeRootsResolveOutputSchema.parse(
     await resolvePiNativeRoots({ homeDir, env: {} }),
   );
   return parsed.skills.map(({ path, shape, recursive }) => ({

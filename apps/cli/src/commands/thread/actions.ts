@@ -100,6 +100,7 @@ interface ThreadTellCommandOptions extends PromptAttachmentOptions {
   mode?: string;
   plan?: boolean;
   sendAt?: string;
+  completionGroup?: string;
   compactFirst?: boolean;
 }
 
@@ -139,6 +140,7 @@ interface PostThreadMessageArgs {
   plan?: boolean;
   attachments: PromptAttachmentOptions;
   sendAt?: number;
+  completionGroupId?: string;
   compactFirst: boolean;
 }
 
@@ -541,6 +543,37 @@ export function registerActionsCommands(
       ),
     );
 
+  const groups = parent
+    .command("completion-group")
+    .description("Collect child thread results in one parent notification");
+  groups
+    .command("open <parentId>")
+    .description("Start collecting child results for this parent")
+    .option("--json", "Print machine-readable JSON output")
+    .action(
+      action(async (threadId: string, opts: { json?: boolean }) => {
+        const group = await createCliBbSdk(
+          getUrl(),
+        ).threads.completionGroups.open({ threadId });
+        if (!outputJson(opts, group)) console.log(group.id);
+      }),
+    );
+  groups
+    .command("seal <parentId> <groupId>")
+    .description("Close membership and report when the children finish")
+    .option("--json", "Print machine-readable JSON output")
+    .action(
+      action(
+        async (threadId: string, groupId: string, opts: { json?: boolean }) => {
+          const result = await createCliBbSdk(
+            getUrl(),
+          ).threads.completionGroups.seal({ threadId, groupId });
+          if (!outputJson(opts, result))
+            console.log(`Sealed completion group ${groupId}`);
+        },
+      ),
+    );
+
   const tell = parent
     .command("tell <id> [message]")
     .aliases(["message", "send"])
@@ -562,6 +595,10 @@ export function registerActionsCommands(
       "Message mode: steer (default from a person), steer-if-supported (default from an agent thread: joins a live turn without interrupting running work), queue, or auto (steer a live turn, else start one)",
     )
     .option("--send-at <when>", SEND_AT_HELP)
+    .option(
+      "--completion-group <id>",
+      "Include this reply in the parent's open completion group",
+    )
     .option(
       "--compact-first",
       "Compact the idle thread's context first, then send this message when compaction finishes",
@@ -596,6 +633,7 @@ export function registerActionsCommands(
           ...(opts.sendAt === undefined
             ? {}
             : { sendAt: parseSendAt(opts.sendAt) }),
+          completionGroupId: opts.completionGroup,
           compactFirst: opts.compactFirst === true,
         });
         if (outputJson(opts, { threadId: id, ...response })) return;
@@ -745,6 +783,7 @@ async function postThreadMessage(
       ...(args.serviceTier ? { serviceTier: args.serviceTier } : {}),
       ...(args.senderThreadId ? { senderThreadId: args.senderThreadId } : {}),
       ...(args.sendAt === undefined ? {} : { sendAt: args.sendAt }),
+      completionGroupId: args.completionGroupId,
       ...(args.compactFirst ? { compactFirst: true } : {}),
     });
   } catch (error: unknown) {
