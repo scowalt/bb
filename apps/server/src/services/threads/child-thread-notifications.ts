@@ -6,7 +6,13 @@ import {
   type ThreadEventTurnStatus,
   type ChildThreadOutcome,
 } from "@bb/domain";
-import { getThread, listActiveBackgroundTaskCountsByThreadIds } from "@bb/db";
+import {
+  getCompletionGroupMembership,
+  getLatestThreadSequence,
+  getThread,
+  listActiveBackgroundTaskCountsByThreadIds,
+  recordCompletionGroupNotice,
+} from "@bb/db";
 import { renderTemplate } from "@bb/templates";
 import { z } from "zod";
 import type { LoggedPendingInteractionWorkSessionDeps } from "../../types.js";
@@ -149,26 +155,26 @@ function childThreadInterruptionCauseText(
 
 function childThreadOutputTruncationMarker(args: {
   omittedLength: number;
-  threadId: string;
+  source: string;
 }): string {
   const count = args.omittedLength.toLocaleString("en-US");
   const unit = args.omittedLength === 1 ? "character" : "characters";
-  return `\n\n[... output truncated: ${count} more ${unit}. The whole report: \`bb thread output ${args.threadId}\`, or \`threads.output\` in the SDK ...]`;
+  return `\n\n[... output truncated: ${count} more ${unit}. The whole report: ${args.source} ...]`;
 }
 
 function truncateChildThreadOutput(args: {
   limit: number;
   text: string;
-  threadId: string;
+  source: string;
 }): string {
-  const { limit, text, threadId } = args;
+  const { limit, text, source } = args;
   if (text.length <= limit) {
     return text;
   }
 
   const longestMarkerLength = childThreadOutputTruncationMarker({
     omittedLength: text.length,
-    threadId,
+    source,
   }).length;
   const retained = sliceUtf16Head(
     text,
@@ -176,14 +182,15 @@ function truncateChildThreadOutput(args: {
   ).trimEnd();
   const marker = childThreadOutputTruncationMarker({
     omittedLength: text.length - retained.length,
-    threadId,
+    source,
   });
   return retained === "" ? marker.trimStart() : `${retained}${marker}`;
 }
 
-function formatChildThreadCompletionOutputExcerpt(args: {
+export function formatChildThreadCompletionOutputExcerpt(args: {
   output: string | null;
   threadId: string;
+  messageSequence?: number;
 }): string {
   const trimmedOutput = args.output?.trim();
   if (!trimmedOutput) {
@@ -192,7 +199,10 @@ function formatChildThreadCompletionOutputExcerpt(args: {
   return truncateChildThreadOutput({
     limit: CHILD_THREAD_TERMINAL_OUTPUT_EXCERPT_CHAR_LIMIT,
     text: trimmedOutput,
-    threadId: args.threadId,
+    source:
+      args.messageSequence === undefined
+        ? `\`bb thread output ${args.threadId}\`, or \`threads.output\` in the SDK`
+        : `\`bb thread log ${args.threadId} --message ${args.messageSequence}\`, or \`threads.message\` in the SDK`,
   });
 }
 
@@ -362,7 +372,7 @@ function childThreadSubject(
   };
 }
 
-function childThreadTurnStatusBatchTaxonomy(
+export function childThreadTurnStatusBatchTaxonomy(
   items: ChildThreadTurnNotificationBatchItem[],
 ): ParentSystemMessageTaxonomy {
   const outcomes: ChildThreadOutcome[] = items.map((item) => ({
@@ -474,6 +484,20 @@ async function queueChildThreadTurnNotificationBatchItem(
   deps: LoggedPendingInteractionWorkSessionDeps,
   args: QueueChildThreadTurnNotificationArgs,
 ): Promise<void> {
+  const threadId = args.childThread.id;
+  const membership = getCompletionGroupMembership(deps.db, threadId);
+  const groupId =
+    membership?.parentThreadId === args.parentThreadId
+      ? membership.groupId
+      : null;
+  if (groupId && args.turnStatus === "completed") return;
+  const notice = groupId
+    ? {
+        groupId,
+        threadId,
+        sequence: getLatestThreadSequence(deps.db, { threadId }),
+      }
+    : null;
   const parentThread = getThread(deps.db, args.parentThreadId);
   if (
     !parentThread ||
@@ -502,7 +526,8 @@ async function queueChildThreadTurnNotificationBatchItem(
     {
       coalesceKey: CHILD_THREAD_TURN_NOTIFICATION_COALESCE_KEY,
       execution,
-      merge: (previous) => {
+      merge: (previous, tx) => {
+        if (notice) recordCompletionGroupNotice(tx, notice);
         const items = mergeChildThreadTurnNotificationItem(
           previous ?? [],
           item,

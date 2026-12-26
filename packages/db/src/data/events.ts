@@ -4824,6 +4824,86 @@ export function listLatestTurnFinalAgentMessageEventRows(
   return replies;
 }
 
+export interface GetLatestCompletedRootReplyRowArgs {
+  afterSequence: number;
+  threadId: string;
+}
+
+const prepareLatestCompletedRootReplyRow = (db: DbQueryConnection) => {
+  const completed = alias(events, "completed");
+  return db
+    .select({
+      ...storedEventRowSqlFields(null),
+      completedSequence: sql<number>`${completed.sequence}`.as(
+        "completedSequence",
+      ),
+      text: sql<string | null>`json_extract(${events.data}, '$.item.text')`.as(
+        "text",
+      ),
+    })
+    .from(
+      sql`${events} AS completed INDEXED BY events_thread_type_sequence_idx`,
+    )
+    .innerJoin(
+      events,
+      and(
+        eq(events.threadId, completed.threadId),
+        sql`${events.sequence} = (
+          SELECT turn_reply.sequence
+          FROM ${events} AS turn_reply
+            INDEXED BY events_thread_turn_type_item_sequence_idx
+          WHERE turn_reply.thread_id = ${completed.threadId}
+            AND turn_reply.turn_id = ${completed.turnId}
+            AND turn_reply.type = 'item/completed'
+            AND turn_reply.item_kind = 'agentMessage'
+            AND turn_reply.parent_tool_call_id IS NULL
+          ORDER BY turn_reply.sequence DESC
+          LIMIT 1
+        )`,
+      ),
+    )
+    .where(
+      and(
+        eq(completed.threadId, placeholder("threadId")),
+        eq(completed.type, "turn/completed"),
+        gt(completed.sequence, placeholder("afterSequence")),
+        lt(completed.sequence, placeholder("beforeSequence")),
+        sql`json_extract(${completed.data}, '$.status') = 'completed'`,
+        sql`EXISTS (
+          SELECT 1
+          FROM ${events} AS turn_start
+            INDEXED BY events_thread_turn_type_item_sequence_idx
+          WHERE turn_start.thread_id = ${completed.threadId}
+            AND turn_start.turn_id = ${completed.turnId}
+            AND turn_start.type = 'turn/started'
+            AND turn_start.parent_tool_call_id IS NULL
+        )`,
+      ),
+    )
+    .orderBy(desc(completed.sequence))
+    .limit(1)
+    .prepare();
+};
+
+export function getLatestCompletedRootReplyRow(
+  db: DbQueryConnection,
+  args: GetLatestCompletedRootReplyRowArgs,
+): StoredEventRow | null {
+  const nextReply = prepareCachedQuery(db, prepareLatestCompletedRootReplyRow);
+  let beforeSequence = Number.MAX_SAFE_INTEGER;
+  while (true) {
+    const reply = nextReply.get({ ...args, beforeSequence });
+    if (reply === undefined) {
+      return null;
+    }
+    const { completedSequence, text, ...row } = reply;
+    if (text !== null && text.trim().length > 0) {
+      return row;
+    }
+    beforeSequence = completedSequence;
+  }
+}
+
 export function getLatestThreadErrorEventRow(
   db: DbConnection,
   args: GetLatestThreadErrorEventRowArgs,

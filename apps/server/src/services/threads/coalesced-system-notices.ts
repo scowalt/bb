@@ -4,6 +4,7 @@ import {
   deleteCoalescedQueuedThreadMessageInTransaction,
   getPendingCoalescedQueuedThreadMessage,
   updateCoalescedQueuedThreadMessageInTransaction,
+  type DbTransaction,
   type QueuedThreadMessageRow,
 } from "@bb/db";
 import type {
@@ -27,7 +28,10 @@ export interface CoalescedNotice<State> {
 export interface PostCoalescedSystemNoticeArgs<State> {
   coalesceKey: string;
   execution: ResolvedThreadExecutionOptions;
-  merge: (previous: State | null) => CoalescedNotice<State> | null;
+  merge: (
+    previous: State | null,
+    tx: DbTransaction,
+  ) => CoalescedNotice<State> | null;
   parseState: (stored: string) => State;
   threadId: string;
   windowMs: number;
@@ -61,6 +65,7 @@ export function postCoalescedSystemNotice<State>(
         pending?.coalesceState == null
           ? null
           : args.parseState(pending.coalesceState),
+        tx,
       );
       if (next === null) {
         const withdrawn =

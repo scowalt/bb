@@ -36,6 +36,7 @@ import {
   getLastStoredProviderThreadId,
   getLastStoredTurnRequestEvent,
   getLatestStoredInputAcceptedProviderThreadId,
+  getLatestCompletedRootReplyRow,
   getLatestCompletedThreadContextClearSequence,
   getLatestModelFallbackRowSinceTurnRequest,
   getLatestStoredConversationOutlineSequence,
@@ -1353,6 +1354,14 @@ export const EVENTS_COST_CASES: readonly QueryCostCase[] = [
     run: (db, fixture) =>
       listLatestTurnFinalAgentMessageEventRows(db, {
         limit: 32,
+        threadId: fixture.threadId,
+      }),
+  },
+  {
+    name: `${EVENTS}#getLatestCompletedRootReplyRow`,
+    run: (db, fixture) =>
+      getLatestCompletedRootReplyRow(db, {
+        afterSequence: 0,
         threadId: fixture.threadId,
       }),
   },

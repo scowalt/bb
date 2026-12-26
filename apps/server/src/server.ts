@@ -86,6 +86,7 @@ import { invalidateEnvironmentProviderMachineAvailability } from "./services/env
 import { releasePluginEnvironmentHolds } from "./services/environments/environment-engine.js";
 import { requestHostDerivedStateRefreshForPluginChange } from "./services/hosts/host-derived-state.js";
 import { requestQueuedMessageDispatch } from "./services/threads/queued-message-dispatch.js";
+import { startCompletionGroups } from "./services/threads/completion-groups.js";
 import { registerInternalEventRoutes } from "./internal/events.js";
 import { registerInternalHostRoutes } from "./internal/hosts.js";
 import { registerInternalInteractiveRequestRoutes } from "./internal/interactive-requests.js";
@@ -1016,6 +1017,7 @@ export function createApp(
   registerDesktopBrowserRoutes(publicApi, deps);
   registerTerminalRoutes(publicApi, deps);
   registerEnvironmentRoutes(publicApi, deps, pluginService);
+  const stopCompletionGroups = startCompletionGroups(deps);
   registerThreadRoutes(publicApi, deps);
   registerQueueRoutes(publicApi, deps);
   registerSystemRoutes(publicApi, deps, pluginService);
@@ -1193,6 +1195,7 @@ export function createApp(
   return {
     app,
     closeWebSockets: () => {
+      stopCompletionGroups();
       endDaemonSessionChannels(
         deps.hub,
         WEB_SOCKET_SHUTDOWN_CODE,
