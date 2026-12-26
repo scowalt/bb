@@ -118,10 +118,11 @@ Spawning:
   after the last request, even if some requests failed. In the SDK, use
   `threads.completionGroups.open({ threadId })`, `completionGroupId` on spawn
   or send, then `threads.completionGroups.seal({ threadId, groupId })`.
-  A child already in a group stays there. A follow-up replaces its earlier
-  reply in the report. Errors, interruptions, questions and approvals still
-  reach the parent immediately. Manual stops stay silent. bb skips a report
-  that would only repeat notices the parent already received.
+  A child already in a group stays there. Only a new answer from a completed
+  turn replaces its earlier reply. If a follow-up stops, fails or returns no
+  answer, the report keeps the earlier reply. Errors, interruptions, questions
+  and approvals still reach the parent immediately. A manual stop sends no
+  notice of its own. bb skips a report that would only repeat earlier notices.
 
   bb waits for queued work and child agents, even across a restart. After
   30 minutes from the first finish or two hours from opening, whichever

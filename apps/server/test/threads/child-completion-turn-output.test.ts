@@ -552,7 +552,10 @@ describe("native completion groups", () => {
         await vi.advanceTimersByTimeAsync(10_000);
         await vi.waitFor(() => {
           const notices = group.notices();
-          expect(notices.at(-1) ?? "").toContain("Answer one");
+          expect(notices.at(-1)).toContain(
+            `@thread:${threadId} completed this reply before the follow-up:`,
+          );
+          expect(notices.at(-1)).toContain("Answer one");
           expect(notices).toHaveLength(urgent ? 2 : 1);
           expect(notices.at(-1)).not.toMatch(
             /Unfinished work|Nested work|failed|interrupted/,

@@ -1,5 +1,6 @@
 import {
   findLastCompletedRootStoredTurn,
+  getLatestCompletedRootReplyRow,
   getThread,
   hasPendingCompletionGroup,
   hasPendingQueuedWork,
@@ -28,7 +29,7 @@ import {
   buildParentSystemThreadMention,
   type ParentSystemInputSegment,
 } from "./parent-system-messages.js";
-import { getTurnFinalOutput, parseStoredEvent } from "./thread-data.js";
+import { parseStoredEvent } from "./thread-data.js";
 
 export function running(thread: Thread) {
   return thread.status !== "idle" && thread.status !== "error";
@@ -98,12 +99,11 @@ export function inspectCompletionGroup(
   );
 }
 
-function result(
+function lastOutcome(
   db: DbConnection,
   member: Exclude<Member, { kind: "unavailable" }>,
 ) {
-  const { thread } = member;
-  const threadId = thread.id;
+  const threadId = member.thread.id;
   const turn = findLastCompletedRootStoredTurn(db, { threadId });
   if (!turn || turn.completedSequence <= member.afterSequence) return null;
   const row = listStoredTurnCompletedRowsByTurnIds(db, {
@@ -116,26 +116,69 @@ function result(
     status: event.status,
     startedSequence: turn.startedSequence,
     sequence: turn.completedSequence,
-    output: getTurnFinalOutput(db, { threadId, turnId: turn.turnId }),
+    turnId: turn.turnId,
+  };
+}
+
+function latestReply(
+  db: DbConnection,
+  args: { threadId: string; afterSequence: number },
+) {
+  const row = getLatestCompletedRootReplyRow(db, args);
+  if (!row) return null;
+  const event = parseStoredEvent(row);
+  if (event.type !== "item/completed" || event.item.type !== "agentMessage")
+    return null;
+  return {
+    output: event.item.text,
+    messageSequence: row.sequence,
+    turnId: row.turnId,
   };
 }
 
 function reportMember(db: DbConnection, member: Member) {
   if (member.kind === "unavailable") return member;
-  const last = result(db, member);
-  if (
-    member.kind === "finished" &&
-    hasStoredManualStopInterruptionAfterSequence(db, {
-      threadId: member.thread.id,
-      afterSequence: Math.max(member.afterSequence, last?.startedSequence ?? 0),
-    })
-  )
-    return null;
-  const alreadyNotified =
-    member.kind === "finished" &&
-    member.notifiedSequence !== null &&
-    (!last || last.sequence <= member.notifiedSequence);
-  return { kind: member.kind, thread: member.thread, last, alreadyNotified };
+  const { thread, afterSequence, notifiedSequence } = member;
+  const threadId = thread.id;
+  const reply = latestReply(db, { threadId, afterSequence });
+  if (member.kind === "waiting") return { kind: member.kind, thread, reply };
+
+  const last = lastOutcome(db, member);
+  const stopped = hasStoredManualStopInterruptionAfterSequence(db, {
+    threadId,
+    afterSequence: Math.max(afterSequence, last?.startedSequence ?? 0),
+  });
+  if (stopped && !reply) return null;
+  const notified =
+    notifiedSequence !== null && (!last || last.sequence <= notifiedSequence);
+  const replyOnly = reply !== null && (stopped || notified);
+  const status: ChildThreadOutcome["status"] = replyOnly
+    ? "completed"
+    : thread.status === "error" && last?.status !== "interrupted"
+      ? "failed"
+      : (last?.status ?? "interrupted");
+  return {
+    kind: member.kind,
+    thread,
+    reply,
+    status,
+    earlier:
+      replyOnly ||
+      (reply !== null &&
+        (status !== "completed" || reply.turnId !== last?.turnId)),
+    alreadyNotified: notified && !reply,
+  };
+}
+
+function groupInput(segments: ParentSystemInputSegment[]) {
+  const slot = "__BB_COMPLETION_GROUP__";
+  return buildParentSystemInputFromTemplateSlot({
+    renderedText: renderTemplate("systemMessageChildThreadOutcomeBatch", {
+      updates: slot,
+    }),
+    slot,
+    segments,
+  });
 }
 
 export function completionGroupReport(db: DbConnection, group: Member[]) {
@@ -144,7 +187,7 @@ export function completionGroupReport(db: DbConnection, group: Member[]) {
     .filter((member) => member !== null);
   if (
     members.every(
-      (member) => member.kind !== "unavailable" && member.alreadyNotified,
+      (member) => member.kind === "finished" && member.alreadyNotified,
     )
   )
     return null;
@@ -167,50 +210,51 @@ export function completionGroupReport(db: DbConnection, group: Member[]) {
       });
       continue;
     }
-    const { thread, last } = member;
+    const { thread, reply } = member;
     const threadId = thread.id;
-    segments.push(
-      { kind: "text", text: "\n\n" },
-      { kind: "mention", mention: buildParentSystemThreadMention({ thread }) },
-    );
-    const status =
-      thread.status === "error" && last?.status !== "interrupted"
-        ? "failed"
-        : (last?.status ?? "interrupted");
-    if (member.kind === "finished" && members.length === 1) {
+    const mention: ParentSystemInputSegment = {
+      kind: "mention",
+      mention: buildParentSystemThreadMention({ thread }),
+    };
+    const excerpt = formatChildThreadCompletionOutputExcerpt({
+      threadId,
+      output: reply?.output ?? null,
+      messageSequence: reply?.messageSequence,
+    });
+    segments.push({ kind: "text", text: "\n\n" }, mention);
+    if (member.kind === "waiting") {
+      const text = reply
+        ? ` is still working. Latest reply, not final:\n${excerpt}`
+        : " is still working.";
+      segments.push({ kind: "text", text });
+      continue;
+    }
+    const { status, earlier } = member;
+    const text =
+      status === "completed"
+        ? ` completed${earlier ? " this reply before the follow-up" : ""}:\n${excerpt}`
+        : ` ${status}.${earlier ? ` Last reply before the follow-up:\n${excerpt}` : ""}`;
+    if (members.length === 1) {
       const items: ChildThreadTurnNotificationBatchItem[] = [
         {
           childThread: thread,
           turnStatus: status,
-          terminalOutput: last?.output ?? null,
+          terminalOutput: reply?.output ?? null,
           activeWorkflowCount: 0,
         },
       ];
       return {
-        input: buildChildThreadTurnStatusBatchInput({ items }),
+        input: earlier
+          ? groupInput([mention, { kind: "text", text }])
+          : buildChildThreadTurnStatusBatchInput({ items }),
         ...childThreadTurnStatusBatchTaxonomy(items),
       };
     }
-    if (member.kind === "finished") outcomes.push({ threadId, status });
-    const text =
-      member.kind === "waiting"
-        ? last?.output && !running(thread)
-          ? ` is waiting. Latest reply, not final:\n${formatChildThreadCompletionOutputExcerpt({ threadId, output: last.output })}`
-          : " is still working."
-        : status === "completed"
-          ? ` completed:\n${formatChildThreadCompletionOutputExcerpt({ threadId, output: last?.output ?? null })}`
-          : ` ${status}.`;
+    outcomes.push({ threadId, status });
     segments.push({ kind: "text", text });
   }
-  const slot = "__BB_COMPLETION_GROUP__";
   return {
-    input: buildParentSystemInputFromTemplateSlot({
-      renderedText: renderTemplate("systemMessageChildThreadOutcomeBatch", {
-        updates: slot,
-      }),
-      slot,
-      segments,
-    }),
+    input: groupInput(segments),
     systemMessageKind: "child-outcome-batch" as const,
     systemMessageSubject: {
       kind: "thread-batch" as const,

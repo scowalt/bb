@@ -155,26 +155,26 @@ function childThreadInterruptionCauseText(
 
 function childThreadOutputTruncationMarker(args: {
   omittedLength: number;
-  threadId: string;
+  source: string;
 }): string {
   const count = args.omittedLength.toLocaleString("en-US");
   const unit = args.omittedLength === 1 ? "character" : "characters";
-  return `\n\n[... output truncated: ${count} more ${unit}. The whole report: \`bb thread output ${args.threadId}\`, or \`threads.output\` in the SDK ...]`;
+  return `\n\n[... output truncated: ${count} more ${unit}. The whole report: ${args.source} ...]`;
 }
 
 function truncateChildThreadOutput(args: {
   limit: number;
   text: string;
-  threadId: string;
+  source: string;
 }): string {
-  const { limit, text, threadId } = args;
+  const { limit, text, source } = args;
   if (text.length <= limit) {
     return text;
   }
 
   const longestMarkerLength = childThreadOutputTruncationMarker({
     omittedLength: text.length,
-    threadId,
+    source,
   }).length;
   const retained = sliceUtf16Head(
     text,
@@ -182,7 +182,7 @@ function truncateChildThreadOutput(args: {
   ).trimEnd();
   const marker = childThreadOutputTruncationMarker({
     omittedLength: text.length - retained.length,
-    threadId,
+    source,
   });
   return retained === "" ? marker.trimStart() : `${retained}${marker}`;
 }
@@ -190,6 +190,7 @@ function truncateChildThreadOutput(args: {
 export function formatChildThreadCompletionOutputExcerpt(args: {
   output: string | null;
   threadId: string;
+  messageSequence?: number;
 }): string {
   const trimmedOutput = args.output?.trim();
   if (!trimmedOutput) {
@@ -198,7 +199,10 @@ export function formatChildThreadCompletionOutputExcerpt(args: {
   return truncateChildThreadOutput({
     limit: CHILD_THREAD_TERMINAL_OUTPUT_EXCERPT_CHAR_LIMIT,
     text: trimmedOutput,
-    threadId: args.threadId,
+    source:
+      args.messageSequence === undefined
+        ? `\`bb thread output ${args.threadId}\`, or \`threads.output\` in the SDK`
+        : `\`bb thread log ${args.threadId} --message ${args.messageSequence}\`, or \`threads.message\` in the SDK`,
   });
 }
 
