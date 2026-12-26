@@ -76,6 +76,11 @@ Ownership:
     --visibility <visibility>              Set visible or hidden
     --parent-notifications <value>         Set auto, stuck, or off (applies to later outcomes)
 
+  Changing a visible thread to hidden also hides its existing unarchived
+  descendants. Showing the parent again does not reveal hidden children.
+  Use --visibility visible on a child to show it separately. Repeating
+  --visibility hidden on an already hidden parent leaves that child visible.
+
   Clearing a parent inherits the former parent's section unless --section or
   --clear-section is also supplied. Children released by environment archiving
   also inherit their former parent's section.
