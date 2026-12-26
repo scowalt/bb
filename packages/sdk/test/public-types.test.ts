@@ -428,6 +428,7 @@ type ExpectedThreadsKey =
   | "archiveAll"
   | "cancelPlan"
   | "childSummary"
+  | "completionGroups"
   | "clearContext"
   | "clearGoal"
   | "compact"

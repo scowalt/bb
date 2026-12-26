@@ -34,6 +34,10 @@ export function createThreadId(): string {
   return createId("thr");
 }
 
+export function createCompletionGroupId(): string {
+  return createId("cgrp");
+}
+
 export function createThreadSectionId(): string {
   return createId("sec");
 }

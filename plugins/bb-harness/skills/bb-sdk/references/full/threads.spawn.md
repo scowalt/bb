@@ -8,6 +8,7 @@ The whole shape of its arguments.
 
 ```ts
 {
+  completionGroupId?: string;
   environment: {
     environmentId: string;
     type: "reuse";
@@ -154,6 +155,7 @@ The whole shape of its arguments.
   title?: string;
   visibility?: "hidden" | "visible";
 } | {
+  completionGroupId?: string;
   environment: {
     environmentId: string;
     type: "reuse";
