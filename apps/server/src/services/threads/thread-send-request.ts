@@ -12,6 +12,7 @@ import type { LoggedPendingInteractionWorkSessionDeps } from "../../types.js";
 import { assertThreadCanCompact, attemptDispatch } from "./dispatch-attempt.js";
 import { assertThreadHostAcceptsWork } from "./thread-host-admission.js";
 import { runWithTurnTrace } from "../system/turn-trace.js";
+import { dispatchGroupMember } from "./completion-group-membership.js";
 import { clearThreadContextOnRequest } from "./thread-context-clear.js";
 import { reasoningLevelNamedBy } from "./turn-reasoning-level-chooser.js";
 import { assertProviderAcceptsPromptActions } from "../providers/provider-plan-command.js";
@@ -31,8 +32,18 @@ export async function acceptThreadSendRequest(
     input: args.payload.input,
     providerId: args.thread.providerId,
   });
-  const { compactFirst, ...request } = args.payload;
+  const { compactFirst, completionGroupId, ...request } = args.payload;
   const clearsContext = isStandaloneBuiltinClearCommand(request.input);
+  if (
+    completionGroupId !== undefined &&
+    (clearsContext || isStandaloneBuiltinCompactCommand(request.input))
+  ) {
+    throw new ApiError(
+      400,
+      "invalid_request",
+      "A completion group needs a message that starts or steers work",
+    );
+  }
   if (clearsContext && compactFirst) {
     throwInvalidCompactFirst("cannot clear the context");
   }
@@ -63,10 +74,8 @@ export async function acceptThreadSendRequest(
       ? { ...request, mode: "queue-if-active" }
       : request;
 
-  const outcome = await runWithTurnTrace(
-    deps,
-    { threadId: args.thread.id },
-    () =>
+  const dispatch = () =>
+    runWithTurnTrace(deps, { threadId: args.thread.id }, () =>
       attemptDispatch(deps, {
         thread: args.thread,
         payload,
@@ -80,7 +89,19 @@ export async function acceptThreadSendRequest(
         startedOnBehalfOf: null,
         trigger: "user",
       }),
-  );
+    );
+  const outcome =
+    completionGroupId === undefined
+      ? await dispatch()
+      : await dispatchGroupMember(
+          deps,
+          {
+            groupId: completionGroupId,
+            thread: args.thread,
+            senderThreadId: request.senderThreadId,
+          },
+          dispatch,
+        );
   if (outcome.kind === "dispatched") {
     return {
       ok: true,

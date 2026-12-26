@@ -6,7 +6,11 @@ import {
   type ThreadEventTurnStatus,
   type ChildThreadOutcome,
 } from "@bb/domain";
-import { getThread, listActiveBackgroundTaskCountsByThreadIds } from "@bb/db";
+import {
+  getCompletionGroupMembership,
+  getThread,
+  listActiveBackgroundTaskCountsByThreadIds,
+} from "@bb/db";
 import { renderTemplate } from "@bb/templates";
 import { z } from "zod";
 import type { LoggedPendingInteractionWorkSessionDeps } from "../../types.js";
@@ -181,7 +185,7 @@ function truncateChildThreadOutput(args: {
   return retained === "" ? marker.trimStart() : `${retained}${marker}`;
 }
 
-function formatChildThreadCompletionOutputExcerpt(args: {
+export function formatChildThreadCompletionOutputExcerpt(args: {
   output: string | null;
   threadId: string;
 }): string {
@@ -362,7 +366,7 @@ function childThreadSubject(
   };
 }
 
-function childThreadTurnStatusBatchTaxonomy(
+export function childThreadTurnStatusBatchTaxonomy(
   items: ChildThreadTurnNotificationBatchItem[],
 ): ParentSystemMessageTaxonomy {
   const outcomes: ChildThreadOutcome[] = items.map((item) => ({
@@ -474,6 +478,12 @@ async function queueChildThreadTurnNotificationBatchItem(
   deps: LoggedPendingInteractionWorkSessionDeps,
   args: QueueChildThreadTurnNotificationArgs,
 ): Promise<void> {
+  if (
+    args.turnStatus === "completed" &&
+    getCompletionGroupMembership(deps.db, args.childThread.id)
+      ?.parentThreadId === args.parentThreadId
+  )
+    return;
   const parentThread = getThread(deps.db, args.parentThreadId);
   if (
     !parentThread ||

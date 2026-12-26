@@ -163,6 +163,7 @@ export const createThreadRequestSchema = z
      * (failed, interrupted, or blocked on an approval or question), or `off`.
      */
     parentNotifications: threadParentNotificationsSchema.optional(),
+    completionGroupId: z.string().min(1).optional(),
     sectionId: z.string().min(1).nullable().optional(),
     pinned: z.boolean().optional(),
     sourceThreadId: z.string().min(1).optional(),
@@ -318,7 +319,9 @@ const sendMessageRequestFieldsSchema = z.object({
   compactFirst: z.literal(true).optional(),
 });
 
-export const sendMessageRequestSchema = sendMessageRequestFieldsSchema;
+export const sendMessageRequestSchema = sendMessageRequestFieldsSchema.extend({
+  completionGroupId: z.string().min(1).optional(),
+});
 export type SendMessageRequest = z.infer<typeof sendMessageRequestSchema>;
 
 /**
