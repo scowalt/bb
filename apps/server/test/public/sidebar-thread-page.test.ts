@@ -14,6 +14,55 @@ import { eq } from "drizzle-orm";
 import { expect, it } from "vitest";
 import { withTestHarness } from "../helpers/test-app.js";
 
+it("keeps existing subagents out of the sidebar when their parent goes hidden", async () => {
+  await withTestHarness(async ({ app, db, deps }) => {
+    const seed = (parentThreadId: string | null = null) =>
+      createThread(db, deps.hub, {
+        projectId: PERSONAL_PROJECT_ID,
+        providerId: "codex",
+        createdByUserId: getOwnerUserId(db),
+        status: "idle",
+        parentThreadId,
+      });
+    const parent = seed();
+    const child = seed(parent.id);
+    const grandchild = seed(child.id);
+    const other = seed();
+    const sidebarIds = async () => {
+      const response = await app.request(
+        "/api/v1/sidebar-bootstrap?view=compact",
+      );
+      const sidebar = sidebarBootstrapResponseSchema.parse(
+        await response.json(),
+      );
+      return new Set(sidebar.personalProject.threads.map(({ id }) => id));
+    };
+    const setVisibility = async (
+      id: string,
+      visibility: "hidden" | "visible",
+    ) => {
+      const response = await app.request(`/api/v1/threads/${id}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ visibility }),
+      });
+      expect(response.status).toBe(200);
+    };
+    expect(await sidebarIds()).toEqual(
+      new Set([parent.id, child.id, grandchild.id, other.id]),
+    );
+    await setVisibility(parent.id, "hidden");
+    expect(await sidebarIds()).toEqual(new Set([other.id]));
+    await setVisibility(child.id, "visible");
+    await setVisibility(parent.id, "hidden");
+    expect(await sidebarIds()).toEqual(new Set([other.id, child.id]));
+    await setVisibility(parent.id, "visible");
+    expect(await sidebarIds()).toEqual(
+      new Set([other.id, child.id, parent.id]),
+    );
+  });
+});
+
 it("loads one page of visible roots plus all pinned trees without cutting apart a tree", async () => {
   await withTestHarness(async ({ app, db, deps }) => {
     const section = createThreadSection(db, deps.hub, {
