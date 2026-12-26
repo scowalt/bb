@@ -109,6 +109,20 @@ Spawning:
   say so in its prompt. off reports nothing. Under stuck and off, unassigning
   the child does not notify the former parent either. `bb status` and
   `bb thread show` print the value for a child thread.
+
+  To collect several replies in one message, run `bb thread completion-group
+  open <parent-id> --json` and use its `id` as `--completion-group <id>` on
+  each `bb thread spawn --parent-self ...` or `bb thread tell <child-id> ...`.
+  Use auto notifications. Run `bb thread completion-group seal <parent-id> <id>`
+  after the last request, even if some requests failed. In the SDK, use
+  `threads.completionGroups.open({ threadId })`, `completionGroupId` on spawn
+  or send, then `threads.completionGroups.seal({ threadId, groupId })`.
+  A child already in a group stays there. Errors, interruptions, questions
+  and approvals still reach the parent immediately. bb waits for queued work
+  and child agents, even across a restart. After 30 minutes from the first
+  finish or two hours from opening, whichever comes first, bb sends what it
+  has. Late replies arrive separately.
+
   A machine selector accepts an exact ID or an unambiguous name. It works with
   an unmanaged --environment path, --new-environment worktree, or the personal
   folder. It cannot be combined with an existing environment ID because that
