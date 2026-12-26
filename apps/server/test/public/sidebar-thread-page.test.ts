@@ -14,6 +14,47 @@ import { eq } from "drizzle-orm";
 import { expect, it } from "vitest";
 import { withTestHarness } from "../helpers/test-app.js";
 
+it("keeps existing subagents out of the sidebar when their parent goes hidden", async () => {
+  await withTestHarness(async ({ app, db, deps }) => {
+    const seed = (parentThreadId?: string) =>
+      createThread(db, deps.hub, {
+        projectId: PERSONAL_PROJECT_ID,
+        providerId: "codex",
+        createdByUserId: getOwnerUserId(db),
+        parentThreadId,
+      });
+    const parent = seed();
+    const child = seed(parent.id);
+    const grandchild = seed(child.id);
+    const other = seed();
+    const sidebarIds = async () => {
+      const response = await app.request(
+        "/api/v1/sidebar-bootstrap?view=compact",
+      );
+      const sidebar = sidebarBootstrapResponseSchema.parse(
+        await response.json(),
+      );
+      return new Set(sidebar.personalProject.threads.map(({ id }) => id));
+    };
+    const hide = () =>
+      app.request(`/api/v1/threads/${parent.id}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ visibility: "hidden" }),
+      });
+    expect(await sidebarIds()).toEqual(
+      new Set([parent.id, child.id, grandchild.id, other.id]),
+    );
+    expect((await hide()).status).toBe(200);
+    expect(await sidebarIds()).toEqual(new Set([other.id]));
+    const explicitlyVisible = seed(parent.id);
+    expect((await hide()).status).toBe(200);
+    expect(await sidebarIds()).toEqual(
+      new Set([other.id, explicitlyVisible.id]),
+    );
+  });
+});
+
 it("loads one page of visible roots plus all pinned trees without cutting apart a tree", async () => {
   await withTestHarness(async ({ app, db, deps }) => {
     const section = createThreadSection(db, deps.hub, {
