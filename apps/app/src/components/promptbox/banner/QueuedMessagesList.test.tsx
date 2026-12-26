@@ -683,41 +683,86 @@ describe("QueuedMessagesList", () => {
     expect(getByRole("dialog")).toBeTruthy();
   });
 
-  it("reveals single-row controls on mouse hover without advertised hover support", async () => {
-    const { container } = renderQueuedMessages([
-      makeQueuedMessage("q_one", "Review results"),
-    ]);
-    expandQueue();
-    const row = container.querySelector("[data-queued-message-row]");
-    const actions = row?.querySelector("[data-queued-message-actions]");
-    if (!row || !actions) throw new Error("Missing queue row or actions");
-
-    const compiler = await compile(
-      "@theme { --breakpoint-md: 48rem; } @tailwind utilities;",
-    );
-    const css = compiler.build([...actions.classList]);
-    const style = document.createElement("style");
-    style.textContent = transform({
-      filename: "queue.css",
-      code: Buffer.from(css),
-      include: Features.Nesting,
-    })
-      .code.toString()
-      .replaceAll("(width >= 48rem)", "screen");
-    document.head.append(style);
-    try {
-      fireEvent.mouseOver(row);
-      expect(row.matches(":hover")).toBe(true);
-      const { display, opacity, pointerEvents } = getComputedStyle(actions);
-      expect({ display, opacity, pointerEvents }).toEqual({
-        display: "flex",
-        opacity: "1",
-        pointerEvents: "auto",
+  it.each([
+    { width: 390, input: "touch", action: "rest", layout: "menu" },
+    { width: 390, input: "touch", action: "expand", layout: "overlay" },
+    { width: 744, input: "touch", action: "rest", layout: "inline" },
+    { width: 744, input: "touch", action: "expand", layout: "inline" },
+    { width: 820, input: "touch", action: "rest", layout: "inline" },
+    { width: 820, input: "touch", action: "expand", layout: "inline" },
+    { width: 744, input: "mouse", action: "hover", layout: "menu" },
+    { width: 1024, input: "mouse", action: "rest", layout: "hidden" },
+    { width: 1024, input: "mouse", action: "hover", layout: "overlay" },
+  ])(
+    "uses $layout controls at $width px without advertised hover support ($input, $action)",
+    async ({ width, input, action, layout }) => {
+      const queuedMessage = makeQueuedMessage("q_one", "Review results");
+      queuedMessage.content.push({
+        type: "localFile",
+        path: "/tmp/results.png",
+        name: "results.png",
       });
-    } finally {
-      style.remove();
-    }
-  });
+      const { container, getByRole } = renderQueuedMessages([queuedMessage]);
+      expandQueue();
+      const menu = getByRole("button", { name: "Queued message 1 actions" });
+      if (action === "expand") fireEvent.click(menu);
+      const row = container.querySelector("[data-queued-message-row]");
+      const actions = row?.querySelector("[data-queued-message-actions]");
+      if (!row || !actions) throw new Error("Missing queue row or actions");
+      const attachment = getByRole("img", { name: "1 attachment" });
+
+      const pointer =
+        input === "touch" ? "pointer-coarse" : "not-pointer-coarse";
+      const compiler = await compile(`
+        @theme { --breakpoint-sm: 40rem; --breakpoint-md: 48rem; }
+        @theme inline { --spacing: 4px; }
+        @custom-variant ${pointer} (&);
+        @tailwind utilities;
+      `);
+      const css = compiler.build(
+        [actions, menu, attachment].flatMap((element) => [
+          ...element.classList,
+        ]),
+      );
+      const style = document.createElement("style");
+      style.textContent = transform({
+        filename: "queue.css",
+        code: Buffer.from(css),
+        include: Features.Nesting,
+      })
+        .code.toString()
+        .replaceAll("(width >= 40rem)", width >= 640 ? "screen" : "not all")
+        .replaceAll("(width >= 48rem)", width >= 768 ? "screen" : "not all")
+        .replaceAll("(width < 48rem)", width < 768 ? "screen" : "not all")
+        .replaceAll("(hover: none)", "screen");
+      document.head.append(style);
+      try {
+        fireEvent.mouseOver(action === "hover" ? row : document.body);
+        expect(row.matches(":hover")).toBe(action === "hover");
+        const isTappable = (element: Element) => {
+          const { display, opacity, pointerEvents } = getComputedStyle(element);
+          return (
+            display !== "none" && opacity === "1" && pointerEvents === "auto"
+          );
+        };
+        expect(isTappable(actions)).toBe(
+          layout === "inline" || layout === "overlay",
+        );
+        expect(isTappable(menu)).toBe(layout === "menu");
+        expect(getComputedStyle(actions).position === "static").toBe(
+          layout === "inline",
+        );
+        const { opacity, marginRight } = getComputedStyle(attachment);
+        expect(opacity === "0").toBe(layout === "overlay");
+        if (layout === "inline") expect(parseFloat(marginRight)).toBe(0);
+        if (layout === "menu") {
+          expect(parseFloat(marginRight)).toBeGreaterThan(0);
+        }
+      } finally {
+        style.remove();
+      }
+    },
+  );
 
   it("expands one row's actions inline and resets them outside the queue", () => {
     const { getByRole, getByText, queryByRole } = renderQueuedMessages([
