@@ -25,6 +25,7 @@ import {
   type HostDaemonEventEnvelope,
 } from "@bb/host-daemon-contract";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { runThreadLifecycle } from "../../src/services/threads/lifecycle/finish.js";
 import { internalAuthHeaders } from "../helpers/commands.js";
 import { moveThreadStatus } from "../helpers/thread-status.js";
 import {
@@ -408,6 +409,107 @@ describe("native completion groups", () => {
       });
     },
   );
+
+  it("does not send a summary when every failure has already reached the parent", async () => {
+    await withTestHarness(async (harness) => {
+      const group = pair(harness);
+      for (const child of [group.child, group.second]) {
+        await postChildTurn(harness, {
+          ...group,
+          child,
+          turn: {
+            turnId: `failed-${child.id}`,
+            status: "failed",
+            messages: [],
+          },
+        });
+        await vi.waitFor(() =>
+          expect(group.notices().join()).toContain(child.id),
+        );
+      }
+      group.seal();
+      startCompletionGroups(harness.deps);
+      await vi.advanceTimersByTimeAsync(10_000);
+      await vi.waitFor(() => {
+        expect(getCompletionGroup(harness.db, group.group.id)).toBeUndefined();
+        for (const child of [group.child, group.second]) {
+          expect(
+            group.notices().filter((notice) => notice.includes(child.id)),
+          ).toHaveLength(1);
+        }
+      });
+    });
+  });
+
+  it("keeps a manual stop silent after the server resumes the group", async () => {
+    await withTestHarness(async (harness) => {
+      const group = pair(harness);
+      removeCompletionGroupMember(harness.db, group.group.id, group.second.id);
+      moveThreadStatus(harness.deps, {
+        threadId: group.parent.id,
+        move: "run.preparing",
+      });
+      const threadId = group.child.id;
+      seedTurnStarted(harness.deps, { threadId, turnId: "stopped" });
+      await runThreadLifecycle(harness.deps, threadId, {
+        type: "stop.finalized",
+        fence: true,
+        now: Date.now(),
+        providerCheckpointId: null,
+      });
+      group.seal();
+      startCompletionGroups(harness.deps);
+      await vi.advanceTimersByTimeAsync(10_000);
+      await vi.waitFor(() =>
+        expect(getCompletionGroup(harness.db, group.group.id)).toBeUndefined(),
+      );
+      expect(group.notices()).toEqual([]);
+    });
+  });
+
+  it("reports a daemon loss as an interruption alongside the other answer", async () => {
+    await withTestHarness(async (harness) => {
+      const group = pair(harness);
+      group.seal();
+      const threadId = group.child.id;
+      seedTurnStarted(harness.deps, { threadId, turnId: "cut" });
+      await runThreadLifecycle(harness.deps, threadId, {
+        type: "daemon.lost",
+        reason: "host-daemon-restarted",
+        resuming: false,
+      });
+      await group.waitForNotice("was interrupted");
+      await group.finish(group.second, "Links verified");
+      await vi.advanceTimersByTimeAsync(5_000);
+      await vi.waitFor(() => {
+        const summary = group
+          .notices()
+          .find((notice) => notice.includes("Links verified"));
+        expect(summary).toContain(`@thread:${threadId} interrupted`);
+      });
+    });
+  });
+
+  it("reports the latest reply per child when one takes a follow-up", async () => {
+    await withTestHarness(async (harness) => {
+      const group = pair(harness);
+      group.seal();
+      await postChildTurn(harness, {
+        ...group,
+        turn: { turnId: "initial", messages: [{ text: "First draft" }] },
+      });
+      moveThreadStatus(harness.deps, {
+        threadId: group.child.id,
+        move: "run.started",
+      });
+      await group.finish(group.child, "Corrected draft");
+      await group.finish(group.second, "Links verified");
+      await vi.advanceTimersByTimeAsync(5_000);
+      await group.waitForNotice("Corrected draft");
+      expect(group.notices()[0]).toContain("Links verified");
+      expect(group.notices()[0]).not.toContain("First draft");
+    });
+  });
 
   it("still delivers a new result after an urgent failure notice", async () => {
     await withTestHarness(async (harness) => {

@@ -110,18 +110,22 @@ Spawning:
   the child does not notify the former parent either. `bb status` and
   `bb thread show` print the value for a child thread.
 
-  To collect several replies in one message, run `bb thread completion-group
-  open <parent-id> --json` and use its `id` as `--completion-group <id>` on
+  To collect the latest reply from each child in one message, run
+  `bb thread completion-group open <parent-id> --json`. Pass its `id` as
+  `--completion-group <id>` on
   each `bb thread spawn --parent-self ...` or `bb thread tell <child-id> ...`.
   Use auto notifications. Run `bb thread completion-group seal <parent-id> <id>`
   after the last request, even if some requests failed. In the SDK, use
   `threads.completionGroups.open({ threadId })`, `completionGroupId` on spawn
   or send, then `threads.completionGroups.seal({ threadId, groupId })`.
-  A child already in a group stays there. Errors, interruptions, questions
-  and approvals still reach the parent immediately. bb waits for queued work
-  and child agents, even across a restart. After 30 minutes from the first
-  finish or two hours from opening, whichever comes first, bb sends what it
-  has. Late replies arrive separately.
+  A child already in a group stays there. A follow-up replaces its earlier
+  reply in the report. Errors, interruptions, questions and approvals still
+  reach the parent immediately. Manual stops stay silent. bb skips a report
+  that would only repeat notices the parent already received.
+
+  bb waits for queued work and child agents, even across a restart. After
+  30 minutes from the first finish or two hours from opening, whichever
+  comes first, bb sends what it has. Late replies use ordinary notifications.
 
   A machine selector accepts an exact ID or an unambiguous name. It works with
   an unmanaged --environment path, --new-environment worktree, or the personal

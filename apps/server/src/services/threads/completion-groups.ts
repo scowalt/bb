@@ -156,7 +156,7 @@ class CompletionGroups {
       this.schedule(id, watch, Infinity);
       return;
     }
-    const report = members.length ? completionGroupReport(db, members) : null;
+    const report = completionGroupReport(db, members);
     if (!report) {
       this.watches.delete(id);
       deleteCompletionGroup(db, id);

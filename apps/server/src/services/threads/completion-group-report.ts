@@ -3,6 +3,7 @@ import {
   getThread,
   hasPendingCompletionGroup,
   hasPendingQueuedWork,
+  hasStoredManualStopInterruptionAfterSequence,
   hasThreadStartTurnRequest,
   hasTurnBoundActivePendingInteractionForThread,
   listActiveBackgroundTaskCountsByThreadIds,
@@ -113,12 +114,40 @@ function result(
   if (event?.type !== "turn/completed") return null;
   return {
     status: event.status,
+    startedSequence: turn.startedSequence,
     sequence: turn.completedSequence,
     output: getTurnFinalOutput(db, { threadId, turnId: turn.turnId }),
   };
 }
 
-export function completionGroupReport(db: DbConnection, members: Member[]) {
+function reportMember(db: DbConnection, member: Member) {
+  if (member.kind === "unavailable") return member;
+  const last = result(db, member);
+  if (
+    member.kind === "finished" &&
+    hasStoredManualStopInterruptionAfterSequence(db, {
+      threadId: member.thread.id,
+      afterSequence: Math.max(member.afterSequence, last?.startedSequence ?? 0),
+    })
+  )
+    return null;
+  const alreadyNotified =
+    member.kind === "finished" &&
+    member.notifiedSequence !== null &&
+    (!last || last.sequence <= member.notifiedSequence);
+  return { kind: member.kind, thread: member.thread, last, alreadyNotified };
+}
+
+export function completionGroupReport(db: DbConnection, group: Member[]) {
+  const members = group
+    .map((member) => reportMember(db, member))
+    .filter((member) => member !== null);
+  if (
+    members.every(
+      (member) => member.kind !== "unavailable" && member.alreadyNotified,
+    )
+  )
+    return null;
   const outcomes: ChildThreadOutcome[] = [];
   const finished = members.filter((member) => member.kind !== "waiting").length;
   const summary =
@@ -138,21 +167,17 @@ export function completionGroupReport(db: DbConnection, members: Member[]) {
       });
       continue;
     }
-    const { thread } = member;
+    const { thread, last } = member;
     const threadId = thread.id;
     segments.push(
       { kind: "text", text: "\n\n" },
       { kind: "mention", mention: buildParentSystemThreadMention({ thread }) },
     );
-    const last = result(db, member);
     const status =
-      thread.status === "error" ? "failed" : (last?.status ?? "interrupted");
+      thread.status === "error" && last?.status !== "interrupted"
+        ? "failed"
+        : (last?.status ?? "interrupted");
     if (member.kind === "finished" && members.length === 1) {
-      if (
-        member.notifiedSequence !== null &&
-        (!last || last.sequence <= member.notifiedSequence)
-      )
-        return null;
       const items: ChildThreadTurnNotificationBatchItem[] = [
         {
           childThread: thread,
