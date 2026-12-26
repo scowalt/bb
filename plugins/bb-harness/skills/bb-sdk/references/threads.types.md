@@ -616,6 +616,7 @@
 ```ts
 {
   compactFirst?: true;
+  completionGroupId?: string;
   executionInputSources?: {
     model?: "client-preference" | "explicit";
     permissionMode?: "client-preference" | "explicit";

@@ -668,6 +668,7 @@ Returns: `{ active: { total: number; totalCapped: boolean; results: { thread: { 
 ```ts
 {
   compactFirst?: true;
+  completionGroupId?: string;
   executionInputSources?: {
     model?: "client-preference" | "explicit";
     permissionMode?: "client-preference" | "explicit";
@@ -742,6 +743,7 @@ Start a thread with its first message. `environment` says where it works. A prov
 
 ```ts
 {
+  completionGroupId?: string;
   environment: {
     environmentId: string;
     type: "reuse";
@@ -820,6 +822,7 @@ Start a thread with its first message. `environment` says where it works. A prov
   title?: string;
   visibility?: "hidden" | "visible";
 } | {
+  completionGroupId?: string;
   environment: {
     environmentId: string;
     type: "reuse";

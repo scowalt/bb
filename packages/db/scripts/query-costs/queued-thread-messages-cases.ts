@@ -17,6 +17,7 @@ import {
   getQueuedThreadStartMessage,
   hasClaimedQueuedThreadMessages,
   hasLiveQueuedRetry,
+  hasPendingQueuedWork,
   hasQueuedRetryOfTurnRequest,
   holdQueuedThreadMessageForEdit,
   isThreadQueueAutoSendPaused,
@@ -529,6 +530,13 @@ export const QUEUED_THREAD_MESSAGES_COST_CASES: readonly QueryCostCase[] = [
       fillQueues(db, fixture);
     },
     run: (db, fixture) => hasLiveQueuedRetry(db, fixture.threadId),
+  },
+  {
+    name: `${QUEUED}#hasPendingQueuedWork`,
+    prepare: (db, fixture) => {
+      fillQueues(db, fixture);
+    },
+    run: (db, fixture) => hasPendingQueuedWork(db, fixture.threadId),
   },
   {
     name: `${QUEUED}#moveQueuedThreadMessageToFrontInTransaction`,
