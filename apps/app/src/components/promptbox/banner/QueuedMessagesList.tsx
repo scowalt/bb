@@ -163,7 +163,7 @@ const WORKSPACE_CHROME_HEIGHT = 56;
 const WORKSPACE_ROW_HEIGHT = 40;
 const TYPEAHEAD_MENU_GAP = 8;
 const QUEUED_MESSAGE_ACTION_BUTTON_CLASS =
-  "shrink-0 text-muted-foreground max-md:pointer-coarse:size-8 max-md:pointer-coarse:active:bg-state-hover";
+  "shrink-0 text-muted-foreground pointer-coarse:size-8 pointer-coarse:active:bg-state-hover";
 type QueueSurfaceMode = "collapsed" | "drawer" | "workspace";
 
 function readDrawerHeight(element: HTMLElement): number | null {
@@ -959,8 +959,10 @@ const QueuedMessageRow = memo(function QueuedMessageRow({
                 className={cn(
                   "ml-auto inline-flex shrink-0 items-center gap-0.5 text-2xs text-subtle-foreground opacity-70 transition-opacity duration-[120ms] ease-out",
                   !isProcessing &&
-                    "max-md:mr-12 md:group-[:hover]/dispatch-row:opacity-0 md:group-focus-within/dispatch-row:opacity-0",
-                  !isProcessing && mobileActionsExpanded && "max-md:opacity-0",
+                    "max-md:mr-12 sm:pointer-coarse:mr-0 md:not-pointer-coarse:group-[:hover]/dispatch-row:opacity-0 md:not-pointer-coarse:group-focus-within/dispatch-row:opacity-0",
+                  !isProcessing &&
+                    mobileActionsExpanded &&
+                    "max-md:opacity-0 sm:pointer-coarse:opacity-70",
                 )}
                 role="img"
                 aria-label={
@@ -1032,7 +1034,8 @@ const QueuedMessageRow = memo(function QueuedMessageRow({
                 data-queued-message-actions=""
                 className={cn(
                   PROMPT_STACK_ROW_ACTION_TAKEOVER_CLASS,
-                  "pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 items-center gap-0.5 rounded-md opacity-0 transition-opacity duration-[120ms] ease-out md:flex max-md:pointer-coarse:gap-2",
+                  "pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 items-center gap-0.5 rounded-md opacity-0 transition-opacity duration-[120ms] ease-out md:flex pointer-coarse:gap-2",
+                  "sm:pointer-coarse:static sm:pointer-coarse:-my-0.5 sm:pointer-coarse:flex sm:pointer-coarse:translate-none sm:pointer-coarse:before:hidden sm:pointer-coarse:pointer-events-auto sm:pointer-coarse:opacity-100",
                   mobileActionsExpanded
                     ? "flex max-md:pointer-events-auto max-md:opacity-100"
                     : "max-md:hidden",
@@ -1123,7 +1126,7 @@ const QueuedMessageRow = memo(function QueuedMessageRow({
                       variant="ghost"
                       className={cn(
                         QUEUED_MESSAGE_ACTION_BUTTON_CLASS,
-                        "hover:text-destructive max-md:text-destructive",
+                        "hover:text-destructive max-sm:text-destructive max-md:not-pointer-coarse:text-destructive",
                         compact ? "size-7" : "size-8",
                       )}
                       disabled={actionDisabled}
@@ -1145,7 +1148,7 @@ const QueuedMessageRow = memo(function QueuedMessageRow({
               variant="ghost"
               className={cn(
                 PROMPT_STACK_ROW_ACTION_TAKEOVER_CLASS,
-                "pointer-events-none absolute right-2.5 top-1/2 shrink-0 -translate-y-1/2 text-muted-foreground opacity-0 transition-opacity duration-[120ms] ease-out md:hidden max-md:pointer-coarse:active:bg-state-hover",
+                "pointer-events-none absolute right-2.5 top-1/2 shrink-0 -translate-y-1/2 text-muted-foreground opacity-0 transition-opacity duration-[120ms] ease-out md:hidden sm:pointer-coarse:hidden max-md:pointer-coarse:active:bg-state-hover",
                 "group-hover/dispatch-row:pointer-events-auto group-hover/dispatch-row:opacity-100",
                 "group-focus-within/dispatch-row:pointer-events-auto group-focus-within/dispatch-row:opacity-100",
                 "[@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100",
