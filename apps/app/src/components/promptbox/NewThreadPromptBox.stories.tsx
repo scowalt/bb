@@ -510,7 +510,7 @@ function FullAccessRow() {
   );
 }
 
-const projectlessHosts = [
+const machineHosts = [
   makeHost({ id: HOST_IDS.local, name: "MacBook Air" }),
   makeHost({
     id: HOST_IDS.remote,
@@ -518,21 +518,26 @@ const projectlessHosts = [
   }),
 ];
 
-function ProjectlessThreadRow() {
+function MultiMachineThreadRow({
+  projectless = false,
+}: {
+  projectless?: boolean;
+}) {
   const draft = useComposerDraftFixture("");
   const execution = useInteractiveExecutionControls(baseExecution);
   const [permission, setPermission] = useState<PermissionMode>("auto");
-  const [projectId, setProjectId] = useState<string | null>(null);
+  const [projectId, setProjectId] = useState<string | null>(
+    projectless ? null : PROJECT_IDS.bb,
+  );
   const [hostId, setHostId] = useState<string | null>(HOST_IDS.remote);
   const [environmentValue, setEnvironmentValue] = useState(
-    "provider:personal-workspace",
+    projectless ? "provider:personal-workspace" : "provider:git-worktree",
   );
   const [worktreeId, setWorktreeId] = useState<string | null>(null);
   return (
     <PromptStage>
       <NewThreadPromptBoxUI
         mentionMenuPlacement="bottom"
-        id="story-new-thread-projectless"
         draft={draft}
         onSubmit={noop}
         isSubmitting={false}
@@ -545,12 +550,19 @@ function ProjectlessThreadRow() {
             ...baseEnvironment,
             value: environmentValue,
             machines: {
-              hosts: projectlessHosts,
+              hosts: machineHosts,
               localDaemonHostId: HOST_IDS.local,
-              primaryHostId: HOST_IDS.local,
             },
             providers: STORY_ENVIRONMENT_PROVIDERS,
+            host: machineHosts.find((host) => host.id === hostId) ?? null,
+            isLocal: hostId === HOST_IDS.local,
             selectedProviderHostId: hostId,
+            onSelectHost: (nextHostId) => {
+              setHostId(nextHostId);
+              if (environmentValue === "reuse")
+                setEnvironmentValue("provider:project-checkout");
+            },
+            onSelectReuse: () => setEnvironmentValue("reuse"),
             onSelectProvider: (provider, selectedHostId) => {
               setEnvironmentValue(`provider:${provider.id}`);
               setHostId(selectedHostId);
@@ -654,14 +666,20 @@ export function Overview() {
           label="projectless"
           hint="interactive machine, project, model, and permissions; long machine label truncates"
         >
-          <ProjectlessThreadRow />
+          <MultiMachineThreadRow projectless />
+        </StoryRow>
+        <StoryRow
+          label="two machines"
+          hint="separate machine and environment menus"
+        >
+          <MultiMachineThreadRow />
         </StoryRow>
         <StoryRow
           label="mobile width"
-          hint="the projectless composer constrained to a 390px viewport"
+          hint="two machines with a long machine name at 390px"
         >
           <div className="w-full max-w-[390px]">
-            <ProjectlessThreadRow />
+            <MultiMachineThreadRow />
           </div>
         </StoryRow>
       </StoryCard>

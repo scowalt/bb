@@ -67,6 +67,7 @@ import { openNewThread } from "@/lib/split-layout/openNewThread";
 import { getPromptDraftAccessor } from "@/hooks/usePromptDraftStorage";
 import {
   makeEnvironment,
+  makeHost,
   makeThreadListEntry,
 } from "@bb/test-helpers/domain-fixtures";
 import { createDeferredPromise } from "@bb/test-helpers";
@@ -327,7 +328,7 @@ vi.mock("@/hooks/queries/host-queries", () => ({
   useHosts: () => ({
     data: [
       { id: "host_1", name: "Machine" },
-      { id: "host_2", name: "Other machine", status: "connected" },
+      makeHost({ id: "host_2", name: "Other machine" }),
     ],
   }),
   selectHosts: <T,>(hosts: T[] | undefined) => hosts ?? [],
@@ -1001,31 +1002,42 @@ describe("PluginNewThreadComposer seeding", () => {
     });
   });
 
-  it("selects an unconfigured host immediately and blocks submission", async () => {
-    const onRequestMachineSetup = vi.fn();
-    render(newThreadElement("proj_2", onRequestMachineSetup));
-    await act(async () => {
-      latestPromptBoxProps().modeConfig.environment.onSelectHost("host_2");
-    });
-    expect(latestPromptBoxProps().modeConfig.environment.value).toBe(
-      "provider:project-checkout",
-    );
-    expect(
-      latestPromptBoxProps().modeConfig.environment.selectedProviderHostId,
-    ).toBe("host_2");
-    expect(latestPromptBoxProps().disabled).toBe(true);
-    fireEvent.click(
-      screen.getByRole("button", { name: /No checkout.*Set up/u }),
-    );
-    expect(onRequestMachineSetup).toHaveBeenCalledWith(
-      expect.objectContaining({ id: "host_2" }),
-    );
+  it.each(["project checkout", "reuse"])(
+    "selects an unconfigured host from %s and blocks submission until setup",
+    async (mode) => {
+      const onRequestMachineSetup = vi.fn();
+      render(newThreadElement("proj_2", onRequestMachineSetup));
+      if (mode === "reuse") {
+        await act(async () => {
+          latestPromptBoxProps().modeConfig.environment.onSelectReuse();
+        });
+        expect(latestPromptBoxProps().modeConfig.environment.value).toBe(
+          "reuse",
+        );
+      }
+      await act(async () => {
+        latestPromptBoxProps().modeConfig.environment.onSelectHost("host_2");
+      });
+      expect(latestPromptBoxProps().modeConfig.environment.value).toBe(
+        "provider:project-checkout",
+      );
+      expect(
+        latestPromptBoxProps().modeConfig.environment.selectedProviderHostId,
+      ).toBe("host_2");
+      expect(latestPromptBoxProps().disabled).toBe(true);
+      fireEvent.click(
+        screen.getByRole("button", { name: /No checkout.*Set up/u }),
+      );
+      expect(onRequestMachineSetup).toHaveBeenCalledWith(
+        expect.objectContaining({ id: "host_2" }),
+      );
 
-    await act(async () => {
-      latestPromptBoxProps().modeConfig.environment.onSelectHost("host_1");
-    });
-    expect(screen.queryByRole("button", { name: /No checkout/u })).toBeNull();
-  });
+      await act(async () => {
+        latestPromptBoxProps().modeConfig.environment.onSelectHost("host_1");
+      });
+      expect(screen.queryByRole("button", { name: /No checkout/u })).toBeNull();
+    },
+  );
 
   it.each(["host_deleted", "host_2"])(
     "falls back when remembered machine %s cannot run the project",
