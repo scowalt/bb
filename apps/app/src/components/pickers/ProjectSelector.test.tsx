@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -24,6 +25,122 @@ const PROJECTS = [
 afterEach(cleanup);
 
 describe("ProjectSelector", () => {
+  it("shows the project initial until the selected icon loads and resets it on selection", () => {
+    const projects = [
+      { id: "sidebar", name: "bb-sidebar", iconUrl: "/sidebar.svg" },
+      { id: "dotfiles", name: "dotfiles", iconUrl: "/dotfiles.svg" },
+    ];
+    function Picker() {
+      const [value, setValue] = useState<string | null>("sidebar");
+      return (
+        <ProjectSelector
+          projects={projects}
+          value={value}
+          onChange={setValue}
+        />
+      );
+    }
+    render(<Picker />);
+    const trigger = screen.getByRole("button", { name: "Project: bb-sidebar" });
+    const initial = () =>
+      trigger.querySelector("[data-letter]")?.getAttribute("data-letter");
+    const icon = within(trigger).getByAltText<HTMLImageElement>("");
+    expect(initial()).toBe("S");
+    expect(icon.hidden).toBe(true);
+    fireEvent.load(icon);
+    expect(icon.hidden).toBe(false);
+    expect(initial()).toBeUndefined();
+
+    fireEvent.click(trigger);
+    fireEvent.click(screen.getByRole("option", { name: "dotfiles" }));
+    const next = within(trigger).getByAltText<HTMLImageElement>("");
+    expect(next.getAttribute("src")).toBe("/dotfiles.svg");
+    expect(next.hidden).toBe(true);
+    expect(initial()).toBe("D");
+    fireEvent.error(next);
+    expect(trigger.querySelector("img")).toBeNull();
+    expect(initial()).toBe("D");
+  });
+
+  it("requests an icon only when its row comes into view", () => {
+    const reveal = new Map<Element, () => void>();
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class extends IntersectionObserver {
+        override readonly thresholds = [0];
+        constructor(private readonly notify: IntersectionObserverCallback) {
+          super(notify);
+        }
+        override observe(target: Element) {
+          reveal.set(target, () => {
+            const rect = target.getBoundingClientRect();
+            this.notify(
+              [
+                {
+                  target,
+                  isIntersecting: true,
+                  intersectionRatio: 1,
+                  time: 0,
+                  boundingClientRect: rect,
+                  intersectionRect: rect,
+                  rootBounds: null,
+                },
+              ],
+              this,
+            );
+          });
+        }
+      },
+    );
+    try {
+      render(
+        <ProjectSelector
+          projects={[
+            { id: "sidebar", name: "bb-sidebar", iconUrl: "/sidebar.svg" },
+            { id: "other", name: "other", iconUrl: "/other.svg" },
+          ]}
+          value={null}
+          allowNoProject
+          onChange={vi.fn()}
+          defaultOpen
+        />,
+      );
+      const row = screen.getByRole("option", { name: "bb-sidebar" });
+      const mark = row.querySelector('[data-letter="S"]');
+      expect(mark?.getAttribute("aria-hidden")).toBe("true");
+      expect(document.querySelector("[cmdk-item] img")).toBeNull();
+      act(() => {
+        if (mark) reveal.get(mark)?.();
+      });
+      const icon = within(row).getByAltText<HTMLImageElement>("");
+      expect(icon.getAttribute("src")).toBe("/sidebar.svg");
+      fireEvent.load(icon);
+      expect(icon.hidden).toBe(false);
+      expect(document.querySelectorAll("[cmdk-item] img")).toHaveLength(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("keeps folders for stock options and uses initials without making a request for disabled icons", () => {
+    render(
+      <ProjectSelector
+        projects={[
+          { id: "stock", name: "stock" },
+          { id: "sidebar", name: "bb-sidebar", iconUrl: null },
+        ]}
+        value="sidebar"
+        onChange={vi.fn()}
+        defaultOpen
+      />,
+    );
+    const trigger = screen.getByRole("button", { name: "Project: bb-sidebar" });
+    expect(trigger.querySelector('[data-letter="S"]')).not.toBeNull();
+    expect(trigger.querySelector("img")).toBeNull();
+    const row = screen.getByRole("option", { name: "stock" });
+    expect(row.querySelector('[data-icon="Folder"]')).not.toBeNull();
+  });
+
   it("keeps the page interactive and closes when focus leaves", async () => {
     render(
       <ProjectSelector projects={PROJECTS} value={null} onChange={vi.fn()} />,
