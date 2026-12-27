@@ -5,6 +5,7 @@ import type {
   ThreadTimelineResponse,
   TimelineRow,
 } from "@bb/server-contract";
+import { createDeferredPromise } from "@bb/test-helpers";
 import { QueryObserver } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
 import { createAppQueryClient } from "@/lib/query-client";
@@ -1024,6 +1025,85 @@ describe("thread runtime cache owner", () => {
       },
     ]);
   });
+
+  it.each([
+    { timeline: "missing", queue: "uncached", read: "none" },
+    { timeline: "missing", queue: "uncached", read: "before" },
+    { timeline: "missing", queue: "uncached", read: "after" },
+    { timeline: "missing", queue: "cached", read: "before" },
+    { timeline: "missing", queue: "cached", read: "after" },
+    { timeline: "missing", queue: "cached", read: "none" },
+    { timeline: "refreshed", queue: "cached", read: "none" },
+    { timeline: "refreshed", queue: "drained", read: "none" },
+  ])(
+    "reconciles a held idle send (timeline: $timeline, queue: $queue, read: $read)",
+    async ({ timeline, queue, read }) => {
+      const queryClient = createAppQueryClient();
+      const thread = makeThreadListEntryFixture({
+        id: "thread-1",
+        updatedAt: 1,
+      });
+      const sidebarKey = sidebarNavigationQueryKey();
+      const timelineKey = threadTimelineQueryKey(thread.id);
+      const queueKey = threadQueuedMessagesQueryKey(thread.id);
+      queryClient.setQueryData(sidebarKey, makeSidebarNavigation([thread]));
+      queryClient.setQueryData(threadQueryKey(thread.id), thread);
+      if (timeline === "refreshed")
+        queryClient.setQueryData(timelineKey, makeTimelineResponse());
+      if (queue !== "uncached") queryClient.setQueryData(queueKey, []);
+      const initialQueue = createDeferredPromise<ThreadQueuedMessage[]>();
+      const refresh =
+        read === "none"
+          ? undefined
+          : queryClient.prefetchQuery({
+              queryKey: queueKey,
+              queryFn: () => initialQueue.promise,
+              staleTime: 0,
+            });
+      const held = makeQueuedMessage({
+        state: "waiting",
+        waitingOn: { kind: "plugin", pluginId: "limiter", reason: "busy" },
+      });
+      const request = {
+        id: thread.id,
+        mode: "queue-if-active" as const,
+        input: held.content,
+      };
+      const transaction = await beginSendThreadMessageTransaction({
+        queryClient,
+        request,
+      });
+      if (read === "before") {
+        initialQueue.resolve([]);
+        await refresh;
+      }
+      if (timeline === "refreshed")
+        queryClient.setQueryData(timelineKey, makeTimelineResponse());
+      const drained = queue === "drained";
+      if (drained) {
+        queryClient.setQueryData(queueKey, [held]);
+        queryClient.setQueryData(queueKey, []);
+      }
+      applySendThreadMessageSuccess({
+        queryClient,
+        realtimeConnected: true,
+        request,
+        result: { ok: true, delivery: "queued", queuedMessage: held },
+        transaction,
+      });
+      if (read === "after") {
+        initialQueue.resolve([]);
+        await refresh;
+      }
+      expect(queryClient.getQueryData(queueKey)).toEqual(drained ? [] : [held]);
+      const sidebar =
+        queryClient.getQueryData<SidebarBootstrapResponse>(sidebarKey);
+      expect(sidebar?.projects[0]?.threads[0]).toMatchObject({
+        status: "idle",
+        queuedWork: drained ? "none" : "waiting",
+      });
+    },
+  );
 
   it("keeps newer realtime queue and thread state when it arrives before send success", async () => {
     const queryClient = createAppQueryClient({
