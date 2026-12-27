@@ -15,7 +15,14 @@ import {
   sealCompletionGroup,
   startCompletionGroups,
 } from "../../src/services/threads/completion-groups.js";
-import { threadScope, turnRequestEventDataSchema, turnScope } from "@bb/domain";
+import {
+  clientTurnRequestIdSchema,
+  createStandaloneBuiltinCompactCommandInput,
+  threadScope,
+  turnRequestEventDataSchema,
+  turnScope,
+  type PromptInput,
+} from "@bb/domain";
 import {
   queueChildThreadNeedsAttentionNotificationBestEffort,
   queueChildThreadTurnNotificationBestEffort,
@@ -167,16 +174,123 @@ async function postChildTurn(
     turnId: turn.turnId,
     providerThreadId: "provider-child",
   });
+  await postDaemonEvents(
+    harness,
+    session.id,
+    childTurnEvents(child.id, turn).map((entry) => entry.event),
+  );
+}
+
+type DaemonEvent = HostDaemonEventEnvelope["event"];
+
+async function postDaemonEvents(
+  harness: TestAppHarness,
+  sessionId: string,
+  events: DaemonEvent[],
+): Promise<void> {
   const response = await harness.app.request("/internal/session/events", {
     method: "POST",
     headers: internalAuthHeaders(harness),
     body: JSON.stringify({
-      sessionId: session.id,
-      eventGroups: groupHostDaemonEvents(childTurnEvents(child.id, turn)),
+      sessionId,
+      eventGroups: groupHostDaemonEvents(
+        events.map((event) => ({ threadId: event.threadId, event })),
+      ),
     }),
   });
   expect(response.status, await response.clone().text()).toBe(200);
   await vi.advanceTimersByTimeAsync(2_000);
+}
+
+function piCompactionTurn(
+  threadId: string,
+  args: {
+    end: "compacted" | "skipped" | "failed" | "interrupted";
+    clientRequestId?: string;
+    turnId?: string;
+  },
+): DaemonEvent[] {
+  const turnId = args.turnId ?? "da7b8d6fa6-t3";
+  const base = {
+    threadId,
+    providerThreadId: "pi_54ffdf1a-a8c2-419b-8a93-f8cddd225a5f",
+    scope: turnScope(turnId),
+  };
+  const events: DaemonEvent[] = [{ ...base, type: "turn/started" }];
+  if (args.clientRequestId !== undefined) {
+    events.push({
+      ...base,
+      type: "turn/input/accepted",
+      clientRequestId: clientTurnRequestIdSchema.parse(args.clientRequestId),
+    });
+  }
+  events.push({
+    ...base,
+    type: "item/started",
+    item: { type: "contextCompaction", id: `${turnId}-i78` },
+  });
+  if (args.end === "compacted") {
+    events.push({ ...base, type: "thread/compacted" });
+  }
+  if (args.end === "skipped") {
+    events.push({
+      ...base,
+      type: "provider/warning",
+      category: "compaction-skipped",
+      summary: "Context compaction skipped",
+      details: "Compaction failed: Already compacted",
+    });
+  }
+  events.push(
+    {
+      ...base,
+      type: "turn/completed",
+      status:
+        args.end === "failed" || args.end === "interrupted"
+          ? args.end
+          : "completed",
+    },
+    {
+      ...base,
+      type: "thread/contextWindowUsage/updated",
+      contextWindowUsage: {
+        usedTokens: null,
+        modelContextWindow: 1_000_000,
+        estimated: true,
+      },
+    },
+  );
+  return events;
+}
+
+function seedTurnRequest(
+  harness: TestAppHarness,
+  args: { threadId: string; requestId: string; input: PromptInput[] },
+): void {
+  seedStoredEvent(harness.deps, {
+    threadId: args.threadId,
+    scope: threadScope(),
+    type: "client/turn/requested",
+    sequence:
+      getLatestThreadSequence(harness.db, { threadId: args.threadId }) + 1,
+    data: {
+      direction: "outbound",
+      requestId: args.requestId,
+      source: "tell",
+      initiator: "user",
+      senderThreadId: null,
+      input: args.input,
+      target: { kind: "new-turn" },
+      request: { method: "turn/start", params: {} },
+      execution: {
+        model: "gpt-5",
+        serviceTier: "default",
+        reasoningLevel: "medium",
+        permissionMode: "full",
+        source: "client/turn/requested",
+      },
+    },
+  });
 }
 
 afterEach(() => vi.useRealTimers());
@@ -382,6 +496,78 @@ describe("native completion groups", () => {
       await vi.advanceTimersByTimeAsync(5_000);
       await group.waitForNotice("First");
       expect(group.notices()[0]).toContain("Second");
+    });
+  });
+
+  it("reports a reply as final when the idle child was compacted afterwards", async () => {
+    await withTestHarness(async (harness) => {
+      const group = pair(harness);
+      group.seal();
+      await group.finish(group.child, "First review");
+      await postDaemonEvents(
+        harness,
+        group.session.id,
+        piCompactionTurn(group.child.id, { end: "compacted" }),
+      );
+      await group.finish(group.second, "Second review");
+      await vi.advanceTimersByTimeAsync(5_000);
+      await group.waitForNotice("Second review");
+      expect(group.notices()[0]).toContain(
+        `@thread:${group.child.id} completed:`,
+      );
+      expect(group.notices()[0]).toContain("First review");
+      expect(group.notices()[0]).not.toContain("before the follow-up");
+      await postDaemonEvents(
+        harness,
+        group.session.id,
+        piCompactionTurn(group.second.id, {
+          end: "compacted",
+          turnId: "da7b8d6fa6-t4",
+        }),
+      );
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(group.notices()).toHaveLength(1);
+    });
+  });
+
+  it("does not repeat a failure the parent already saw when the child is compacted", async () => {
+    await withTestHarness(async (harness) => {
+      const group = pair(harness);
+      removeCompletionGroupMember(harness.db, group.group.id, group.second.id);
+      await postChildTurn(harness, {
+        ...group,
+        turn: { turnId: "early", status: "failed", messages: [] },
+      });
+      await group.waitForNotice("failed");
+      await postDaemonEvents(
+        harness,
+        group.session.id,
+        piCompactionTurn(group.child.id, { end: "compacted" }),
+      );
+      group.seal();
+      await vi.advanceTimersByTimeAsync(10_000);
+      await vi.waitFor(() =>
+        expect(getCompletionGroup(harness.db, group.group.id)).toBeUndefined(),
+      );
+      await group.waitForNotice("failed");
+    });
+  });
+
+  it("still reports a member whose only work in the group was a compaction", async () => {
+    await withTestHarness(async (harness) => {
+      const group = pair(harness);
+      group.seal();
+      await postDaemonEvents(
+        harness,
+        group.session.id,
+        piCompactionTurn(group.child.id, { end: "compacted" }),
+      );
+      await group.finish(group.second, "Other review");
+      await vi.advanceTimersByTimeAsync(5_000);
+      await group.waitForNotice("Other review");
+      expect(group.notices()[0]).toContain(
+        `@thread:${group.child.id} completed:`,
+      );
     });
   });
 
@@ -787,6 +973,93 @@ describe("child completion output is scoped to the completed root turn", () => {
       );
     });
   });
+
+  it("sends one report when Pi compacts the idle child an hour after it finished", async () => {
+    await withTestHarness(async (harness) => {
+      const seeded = seedParentAndChild(harness);
+      const notices = () =>
+        readParentNotices(harness, seeded.parent.id).map(({ text }) => text);
+      vi.useFakeTimers();
+      await postChildTurn(harness, {
+        ...seeded,
+        turn: {
+          turnId: "da7b8d6fa6-t2",
+          messages: [{ text: "**PASS** at 098a6c6c." }],
+        },
+      });
+      await vi.waitFor(() =>
+        expect(notices()).toEqual([expect.stringContaining("**PASS**")]),
+      );
+      const reported = notices();
+      await vi.advanceTimersByTimeAsync(60 * 60_000);
+      await postDaemonEvents(
+        harness,
+        seeded.session.id,
+        piCompactionTurn(seeded.child.id, { end: "compacted" }),
+      );
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(getThread(harness.db, seeded.child.id)?.status).toBe("idle");
+      expect(notices()).toEqual(reported);
+    });
+  });
+
+  it.each([
+    { end: "compacted", input: "/compact", notice: null },
+    { end: "skipped", input: "/compact", notice: null },
+    { end: "skipped", input: null, notice: null },
+    { end: "failed", input: null, notice: "failed" },
+    { end: "failed", input: "/compact", notice: "failed" },
+    { end: "interrupted", input: null, notice: "was interrupted" },
+    {
+      end: "compacted",
+      input: "Check the README",
+      notice: "No final output was recorded.",
+    },
+  ] as const)(
+    "a Pi compaction that ends $end after input $input tells the parent $notice",
+    async ({ end, input, notice }) => {
+      await withTestHarness(async (harness) => {
+        const seeded = seedParentAndChild(harness);
+        const requestId = "creq_23456789aa";
+        if (input !== null) {
+          seedTurnRequest(harness, {
+            threadId: seeded.child.id,
+            requestId,
+            input:
+              input === "/compact"
+                ? createStandaloneBuiltinCompactCommandInput()
+                : [{ type: "text", text: input, mentions: [] }],
+          });
+        }
+        vi.useFakeTimers();
+        await postDaemonEvents(
+          harness,
+          seeded.session.id,
+          piCompactionTurn(seeded.child.id, {
+            end,
+            ...(input === null ? {} : { clientRequestId: requestId }),
+          }),
+        );
+        await vi.advanceTimersByTimeAsync(5_000);
+        await postChildTurn(harness, {
+          ...seeded,
+          turn: { turnId: "next", messages: [{ text: "Next result" }] },
+        });
+        await vi.advanceTimersByTimeAsync(5_000);
+        await vi.waitFor(() =>
+          expect(
+            readParentNotices(harness, seeded.parent.id).map(
+              ({ text }) => text,
+            ),
+          ).toEqual(
+            [...(notice === null ? [] : [notice]), "Next result"].map((text) =>
+              expect.stringContaining(text),
+            ),
+          ),
+        );
+      });
+    },
+  );
 
   it("uses the root final message, not nested agent output", async () => {
     await withTestHarness(async (harness) => {
