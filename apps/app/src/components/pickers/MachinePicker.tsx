@@ -124,7 +124,7 @@ export function MachinePickerUI({
           type="button"
           variant="ghost"
           size="sm"
-          aria-label="Machine"
+          aria-label="Host"
           aria-description={selectedHost?.name}
           disabled={disabled}
           data-promptbox-shrinkable-control="machine"
@@ -147,7 +147,7 @@ export function MachinePickerUI({
                   name="Laptop"
                   className={COARSE_POINTER_COMPACT_ICON_SIZE_SHRINK_CLASS}
                 />
-                <span className="min-w-0 truncate">Machine</span>
+                <span className="min-w-0 truncate">Host</span>
               </>
             ) : (
               <MachineLabel
@@ -169,8 +169,8 @@ export function MachinePickerUI({
       </PopoverTrigger>
       <PopoverContent
         align="start"
-        aria-label="Machine"
-        mobileTitle="Machine"
+        aria-label="Host"
+        mobileTitle="Host"
         mobileClassName={showSearch ? PICKER_MOBILE_CLASS_NAME : undefined}
         autoFocusRef={showSearch ? searchInputRef : commandRef}
         className="flex w-72 flex-col overflow-hidden p-0 max-md:min-h-0 max-md:w-full max-md:flex-1"

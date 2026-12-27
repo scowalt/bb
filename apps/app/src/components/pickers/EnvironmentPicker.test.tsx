@@ -89,7 +89,7 @@ function openPicker(overrides: Partial<EnvironmentPickerUIProps> = {}) {
     ...overrides,
   };
   const { rerender } = render(<EnvironmentPickerUI {...props} />);
-  const trigger = screen.getByRole("button", { name: "Environment" });
+  const trigger = screen.getByRole("button", { name: "Workspace" });
   fireEvent.click(trigger);
   return { trigger, props, rerender };
 }

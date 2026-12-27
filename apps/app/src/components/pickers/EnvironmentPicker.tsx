@@ -180,7 +180,7 @@ export function EnvironmentPickerUI({
       : undefined;
   const label = reuse
     ? REUSE_ENVIRONMENT_OPTION_LABEL
-    : (triggerProvider?.displayName ?? unavailable ?? "Choose environment");
+    : (triggerProvider?.displayName ?? unavailable ?? "Choose workspace");
   const setupHost =
     unavailable === null && missingCheckout && onRequestMachineSetup
       ? availableHost
@@ -234,7 +234,7 @@ export function EnvironmentPickerUI({
           type="button"
           variant="ghost"
           size="sm"
-          aria-label="Environment"
+          aria-label="Workspace"
           aria-description={isLoading ? "Loading environments" : label}
           aria-busy={isLoading}
           disabled={disabled}
@@ -301,8 +301,8 @@ export function EnvironmentPickerUI({
       <PopoverContent
         mobileClassName={PICKER_MOBILE_CLASS_NAME}
         align="start"
-        aria-label="Environment"
-        mobileTitle="Environment"
+        aria-label="Workspace"
+        mobileTitle="Workspace"
         autoFocusRef={isLoading ? undefined : commandRef}
         className="flex w-auto max-w-80 min-w-52 flex-col overflow-hidden p-0 max-md:min-h-0 max-md:w-full max-md:flex-1"
       >
@@ -311,7 +311,7 @@ export function EnvironmentPickerUI({
         ) : (
           <Command
             ref={commandRef}
-            label="Environment"
+            label="Workspace"
             shouldFilter={false}
             defaultValue={reuse ? "reuse" : value}
             className="min-h-0"

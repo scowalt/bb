@@ -336,7 +336,7 @@ const DefaultNewThreadComposer = memo(function DefaultNewThreadComposer({
         data-new-thread-footer=""
         className="mt-1 flex select-none items-center justify-between gap-2 px-3.5 max-md:mt-0 max-md:flex-wrap max-md:gap-1 max-md:px-1 @max-[34rem]/promptbox-shell:flex-wrap"
       >
-        <div className="flex min-w-0 flex-1 items-center gap-1 has-[[data-promptbox-shrinkable-control=machine]]:flex-wrap max-md:min-w-[min(100%,11.5rem)] @max-[34rem]/promptbox-shell:has-[[data-promptbox-shrinkable-control=machine]]:basis-full">
+        <div className="flex min-w-0 flex-1 items-center gap-1 has-[[data-promptbox-shrinkable-control=machine]]:flex-wrap max-md:min-w-[min(100%,11.5rem)] @max-[34rem]/promptbox-shell:has-[[data-promptbox-shrinkable-control=machine]]:contents">
           {project ? (
             <ProjectSelector
               projects={project.projects}
@@ -422,6 +422,12 @@ export function EnvironmentSlot({
     selectedProvider?.machineInputs != null ||
     environmentPickerOpen;
   const { machines, onSelectHost } = environment;
+  const host =
+    showReuseEnvironmentPicker && worktree.value !== null
+      ? (worktree.options.find(
+          (option) => option.environmentId === worktree.value,
+        )?.host ?? null)
+      : environment.host;
   const machinePicker =
     machines &&
     onSelectHost &&
@@ -430,9 +436,7 @@ export function EnvironmentSlot({
       <MachinePickerUI
         {...machines}
         selectedHostId={
-          showReuseEnvironmentPicker || selectedProvider?.machineProviderId
-            ? null
-            : (environment.host?.id ?? null)
+          selectedProvider?.machineProviderId ? null : (host?.id ?? null)
         }
         onChange={onSelectHost}
         disabled={environment.disabled || environment.isLoading}
@@ -451,7 +455,7 @@ export function EnvironmentSlot({
         open={environmentPickerOpen}
         onOpenChange={setEnvironmentPickerOpen}
         sources={environment.sources}
-        host={environment.host}
+        host={host}
         isLocal={environment.isLocal}
         onRequestMachineSetup={environment.onRequestMachineSetup}
         disabled={environment.disabled}
@@ -518,13 +522,8 @@ export function NewThreadPromptBox({
   );
   const { isLocalDaemonHost, localDaemonHostId } = useHostDaemon();
 
-  const parsedEnvironment = parseEnvironmentValue(
-    threadConfig.environment.value,
-  );
   const selectedEnvironmentHostId =
-    parsedEnvironment?.type === "provider"
-      ? (threadConfig.environment.selectedProviderHostId ?? null)
-      : null;
+    threadConfig.environment.selectedProviderHostId ?? null;
   const selectedHost =
     selectedEnvironmentHostId !== null
       ? (availableHosts.find((host) => host.id === selectedEnvironmentHostId) ??

@@ -1444,6 +1444,11 @@ export function NewThreadComposer({
   const providerMachine = providerSelection?.machine ?? null;
   const providerHostId =
     providerMachine?.type === "existing" ? providerMachine.hostId : null;
+  const pickerHostId =
+    effectiveEnvironmentValue === REUSE_VALUE_WITHOUT_ENVIRONMENT &&
+    selectionScope === "new-thread"
+      ? storedMachineId || null
+      : providerHostId;
   const missingCheckoutHost =
     providerHostId !== null &&
     currentProject !== undefined &&
@@ -1473,15 +1478,13 @@ export function NewThreadComposer({
   );
   const handleSelectHost = useCallback(
     (hostId: string) => {
+      const providers = environmentProvidersByHostId.get(hostId) ?? [];
       const provider =
         resolveHostEnvironmentProvider({
           currentProvider: selectedEnvironmentProvider ?? null,
-          providers:
-            environmentProvidersByHostId
-              .get(hostId)
-              ?.filter(
-                (candidate) => candidate.requires.projectless === isProjectless,
-              ) ?? [],
+          providers: providers.filter(
+            (candidate) => candidate.requires.projectless === isProjectless,
+          ),
         }) ??
         environmentProviders?.find(
           (candidate) =>
@@ -2312,7 +2315,7 @@ export function NewThreadComposer({
               isLoading: environmentProviders === undefined,
               providers: environmentProviders ?? [],
               providersByHostId: environmentProvidersByHostId,
-              selectedProviderHostId: providerHostId,
+              selectedProviderHostId: pickerHostId,
               inputsControlProviderIds,
               onSelectProvider: handleSelectProvider,
               onSelectHost: handleSelectHost,
@@ -2568,7 +2571,7 @@ export function NewThreadComposer({
       missingCheckoutHost,
       machineProviderInputs.control,
       inputsControlProviderIds,
-      providerHostId,
+      pickerHostId,
       textEffects,
       serviceTierOptions,
       pickerSessionOptionSections,

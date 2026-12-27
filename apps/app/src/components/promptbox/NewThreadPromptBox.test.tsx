@@ -99,6 +99,7 @@ describe("EnvironmentSlot", () => {
           environmentId: "env_personal",
           branchName: null,
           name: "Scratch space",
+          host: secondHost,
           path: null,
           environmentProviderId: "personal-workspace",
           threads: [{ id: "thr_1", title: "Earlier personal thread" }],
@@ -143,8 +144,8 @@ describe("EnvironmentSlot", () => {
         environmentProviderInputsSlot={<button>Branch from: main</button>}
       />,
     );
-    const machine = screen.getByRole("button", { name: "Machine" });
-    const mode = screen.getByRole("button", { name: "Environment" });
+    const machine = screen.getByRole("button", { name: "Host" });
+    const mode = screen.getByRole("button", { name: "Workspace" });
     expect(machine.textContent).toContain(host.name);
     expect(mode.textContent).toContain("Worktree");
     expect(mode.textContent).not.toContain(host.name);
@@ -201,9 +202,9 @@ describe("EnvironmentSlot", () => {
         worktree={makeWorktree()}
       />,
     );
-    expect(screen.queryByRole("button", { name: "Machine" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Host" })).toBeNull();
     expect(
-      screen.getByRole("button", { name: "Environment" }).textContent,
+      screen.getByRole("button", { name: "Workspace" }).textContent,
     ).toContain("Modal sandbox");
   });
 
@@ -219,8 +220,8 @@ describe("EnvironmentSlot", () => {
         worktree={makeWorktree()}
       />,
     );
-    expect(screen.queryByRole("button", { name: "Environment" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Machine" }));
+    expect(screen.queryByRole("button", { name: "Workspace" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Host" }));
     expect(screen.queryByText("Modal sandbox")).toBeNull();
     fireEvent.click(screen.getByRole("option", { name: /Mac Studio/u }));
     expect(environment.onSelectHost).toHaveBeenCalledWith(secondHost.id);
@@ -240,14 +241,16 @@ describe("EnvironmentSlot", () => {
         />
       </QueryClientProvider>,
     );
-    const machine = screen.getByRole("button", { name: "Machine" });
-    expect(machine.textContent).not.toContain(host.name);
+    const machine = screen.getByRole("button", { name: "Host" });
+    expect(machine.textContent).toContain(secondHost.name);
     expect(screen.getByText("Reuse existing")).toBeTruthy();
     expect(screen.getByText("Scratch space")).toBeTruthy();
     fireEvent.click(machine);
-    expect(screen.queryByRole("option", { current: true })).toBeNull();
-    fireEvent.click(screen.getByRole("option", { name: /Mac Studio/u }));
-    expect(environment.onSelectHost).toHaveBeenCalledWith(secondHost.id);
+    expect(screen.getByRole("option", { current: true }).textContent).toContain(
+      secondHost.name,
+    );
+    fireEvent.click(screen.getByRole("option", { name: /Local host/u }));
+    expect(environment.onSelectHost).toHaveBeenCalledWith(host.id);
   });
 
   it("does not attach a host to a hosted provider or hide its plugin controls", () => {
@@ -272,10 +275,10 @@ describe("EnvironmentSlot", () => {
       />,
     );
     expect(
-      screen.getByRole("button", { name: "Machine" }).textContent,
+      screen.getByRole("button", { name: "Host" }).textContent,
     ).not.toContain(host.name);
     expect(screen.getByRole("button", { name: "Sandbox size" })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Environment" }));
+    fireEvent.click(screen.getByRole("button", { name: "Workspace" }));
     const option = screen.getByRole("option", { name: "Modal sandbox" });
     expect(option.getAttribute("aria-current")).toBe("true");
     fireEvent.click(option);
@@ -304,9 +307,9 @@ describe("EnvironmentSlot", () => {
         />
       </QueryClientProvider>,
     );
-    const trigger = screen.getAllByRole("button", { name: "Environment" })[0];
-    fireEvent.click(trigger!);
-    expect(screen.getByRole("dialog", { name: "Environment" })).toBeTruthy();
+    const trigger = screen.getByRole("button", { name: "Workspace" });
+    fireEvent.click(trigger);
+    expect(screen.getByRole("dialog", { name: "Workspace" })).toBeTruthy();
 
     rerender(
       <QueryClientProvider client={queryClient}>
@@ -318,8 +321,8 @@ describe("EnvironmentSlot", () => {
       </QueryClientProvider>,
     );
 
-    expect(screen.getByRole("dialog", { name: "Environment" })).toBeTruthy();
-    expect(document.querySelector('button[aria-label="Environment"]')).toBe(
+    expect(screen.getByRole("dialog", { name: "Workspace" })).toBeTruthy();
+    expect(document.querySelector('button[aria-label="Workspace"]')).toBe(
       trigger,
     );
   });
@@ -339,9 +342,9 @@ describe("EnvironmentSlot", () => {
         />
       </QueryClientProvider>,
     );
-    const trigger = screen.getByRole("button", { name: "Environment" });
+    const trigger = screen.getByRole("button", { name: "Workspace" });
     fireEvent.click(trigger);
-    expect(screen.getByRole("dialog", { name: "Environment" })).toBeTruthy();
+    expect(screen.getByRole("dialog", { name: "Workspace" })).toBeTruthy();
 
     rerender(
       <QueryClientProvider client={queryClient}>
@@ -353,12 +356,12 @@ describe("EnvironmentSlot", () => {
       </QueryClientProvider>,
     );
 
-    expect(screen.getByRole("dialog", { name: "Environment" })).toBeTruthy();
-    expect(document.querySelector('button[aria-label="Environment"]')).toBe(
+    expect(screen.getByRole("dialog", { name: "Workspace" })).toBeTruthy();
+    expect(document.querySelector('button[aria-label="Workspace"]')).toBe(
       trigger,
     );
     fireEvent.keyDown(document, { key: "Escape" });
-    expect(screen.queryByRole("button", { name: "Environment" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Machine" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Workspace" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Host" })).toBeTruthy();
   });
 });

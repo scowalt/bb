@@ -51,7 +51,7 @@ function renderMachineMenu(overrides?: {
       modal={false}
     />,
   );
-  fireEvent.click(screen.getByRole("button", { name: "Machine" }));
+  fireEvent.click(screen.getByRole("button", { name: "Host" }));
 }
 
 describe("MachinePickerUI", () => {
@@ -96,7 +96,7 @@ describe("MachinePickerUI", () => {
     fireEvent.keyDown(search, { key: "Enter" });
     expect(onChange).toHaveBeenCalledWith("host_travel");
 
-    fireEvent.click(screen.getByRole("button", { name: "Machine" }));
+    fireEvent.click(screen.getByRole("button", { name: "Host" }));
     expect(
       screen.getByRole<HTMLInputElement>("combobox", {
         name: "Search machines",
