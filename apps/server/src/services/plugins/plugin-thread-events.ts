@@ -76,11 +76,14 @@ export function emitPluginTurnFailed(threadId: string): void {
   emitter?.emitTurnFailed(threadId);
 }
 
-export function emitPluginThreadStatusEntered(thread: Thread): void {
+export function emitPluginThreadStatusEntered(
+  thread: Thread,
+  contextCompactionOnly: boolean,
+): void {
   if (thread.status === "active") {
     emitter?.emitThreadActive(thread);
   } else if (thread.status === "idle") {
-    emitter?.emitThreadIdle(thread);
+    emitter?.emitThreadIdle(thread, contextCompactionOnly);
   } else if (thread.status === "error") {
     emitter?.emitThreadFailed(thread);
   }

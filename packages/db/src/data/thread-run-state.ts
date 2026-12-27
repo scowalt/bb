@@ -108,6 +108,7 @@ export function readThreadRunState(
 }
 
 interface WriteThreadLifecycleStateArgs {
+  contextCompactionOnly: boolean;
   failureKind: ThreadFailureKind | null;
   next: StoredThreadRunState & { status: ThreadStatus };
   previous: StoredThreadRunState;
@@ -119,12 +120,13 @@ export type WriteThreadLifecycleStateResult =
   | { kind: "written"; statusChanged: boolean; thread: ThreadRow };
 
 function statusChangeNeedsAttention(args: {
+  contextCompactionOnly: boolean;
   from: ThreadStatus;
   parentThreadId: string | null;
   to: ThreadStatus;
 }): boolean {
   if (args.from === "active" && args.to === "idle") {
-    return args.parentThreadId === null;
+    return args.parentThreadId === null && !args.contextCompactionOnly;
   }
   if (args.to !== "error") {
     return false;
@@ -194,6 +196,7 @@ export function writeThreadLifecycleStateInTransaction(
     }
     if (
       statusChangeNeedsAttention({
+        contextCompactionOnly: args.contextCompactionOnly,
         from: current.status,
         parentThreadId: current.parentThreadId,
         to: args.next.status,
