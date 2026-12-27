@@ -658,7 +658,7 @@ describe("plugin service graph", () => {
       environmentId: null,
       status: "idle",
     });
-    service.events.emitThreadIdle(thread as never);
+    service.events.emitThreadIdle(thread as never, false);
     await vi.waitFor(() => expect(trace).toEqual(["idle " + thread.id]));
     expect(requestQueueDrain).toHaveBeenCalled();
     const [hook] = service.hooks.listHooks("message.dispatch");

@@ -439,6 +439,76 @@ describe("history lookups bounded by existing indexes", () => {
     expect(compactionOnly("turn-1")).toBe(false);
   });
 
+  it.each([
+    { name: "compacts", type: "thread/compacted", status: "completed" },
+    {
+      name: "has nothing to compact",
+      type: "provider/warning",
+      data: { category: "compaction-skipped" },
+      status: "completed",
+      expected: true,
+    },
+    {
+      name: "warns about something else",
+      type: "provider/warning",
+      data: { category: "general" },
+      status: "completed",
+      expected: false,
+    },
+    { name: "never compacts", type: null, status: "completed", expected: false },
+    {
+      name: "compacts and then fails",
+      type: "thread/compacted",
+      status: "failed",
+      expected: false,
+    },
+    {
+      name: "compacts and starts other work",
+      type: "thread/compacted",
+      status: "completed",
+      work: true,
+      expected: false,
+    },
+  ] as const)(
+    "decides a turn that leaves its compaction item open and $name",
+    (turn) => {
+      const { db, thread } = setup();
+      const turnId = "turn-1";
+      insertEvents(db, noopNotifier, [
+        event(thread.id, 1, "turn/started", { turnId }),
+        event(thread.id, 2, "item/started", {
+          itemId: "compact-1",
+          itemKind: "contextCompaction",
+          turnId,
+        }),
+        ...(turn.type === null
+          ? []
+          : [
+              event(thread.id, 3, turn.type, {
+                turnId,
+                data: "data" in turn ? turn.data : {},
+              }),
+            ]),
+        ...("work" in turn
+          ? [
+              event(thread.id, 4, "item/started", {
+                itemId: "command-1",
+                itemKind: "commandExecution",
+                turnId,
+              }),
+            ]
+          : []),
+        event(thread.id, 5, "turn/completed", {
+          turnId,
+          data: { status: turn.status },
+        }),
+      ]);
+      expect(
+        isStoredTurnContextCompactionOnly(db, { threadId: thread.id, turnId }),
+      ).toBe("expected" in turn ? turn.expected : true);
+    },
+  );
+
   it("lists each turn's final root agent reply, newest first, skipping turns whose final reply is empty", () => {
     const { db, thread } = setup();
     const reply = (

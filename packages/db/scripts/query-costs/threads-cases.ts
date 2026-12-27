@@ -603,6 +603,7 @@ const RUN_STATE_CASES: readonly QueryCostCase<ThreadsSeed>[] = [
         const thread = getThread(tx, seed.idleThreadId);
         if (thread === null) throw new Error("Seeded idle thread is missing");
         return writeThreadLifecycleStateInTransaction(tx, {
+          contextCompactionOnly: false,
           failureKind: null,
           next: {
             heldCompletion: null,
