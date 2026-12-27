@@ -895,8 +895,10 @@ function FollowUpPromptBoxWithComposer({
         <DefaultFollowUpComposer
           active={composer.threadRuntimeDisplayStatus === "active"}
           composerElement={composerElement}
-          hasPluginComposerScope={
+          bannerDraft={
             composerScope !== null && !suppressPluginComposerCustomizations
+              ? composer.draft
+              : null
           }
           isPrimaryComposer={isPrimaryComposer}
           pendingInteraction={pendingInteraction}
@@ -914,7 +916,7 @@ function FollowUpPromptBoxWithComposer({
 interface DefaultFollowUpComposerProps {
   active: boolean;
   composerElement: ReactNode;
-  hasPluginComposerScope: boolean;
+  bannerDraft: ComposerDraftSource | null;
   isPrimaryComposer: boolean;
   pendingInteraction?: ReactNode;
   showScrollToBottomButton: boolean;
@@ -927,7 +929,7 @@ interface DefaultFollowUpComposerProps {
 function DefaultFollowUpComposer({
   active,
   composerElement,
-  hasPluginComposerScope,
+  bannerDraft,
   isPrimaryComposer,
   pendingInteraction = null,
   showScrollToBottomButton,
@@ -956,8 +958,10 @@ function DefaultFollowUpComposer({
           className={`grid gap-2 ${PROMPT_STACK_TRACK_CLASS}`}
         >
           {leadingBanner}
-          {hasPluginComposerScope ? (
-            <ComposerBannersSlot>{stack}</ComposerBannersSlot>
+          {bannerDraft ? (
+            <ComposerBannersSlot reserveOnInput={bannerDraft}>
+              {stack}
+            </ComposerBannersSlot>
           ) : (
             stack
           )}

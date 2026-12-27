@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
-import { useEffect, type ReactNode } from "react";
-import { cleanup, screen } from "@testing-library/react";
+import { Activity, useEffect, type ReactNode } from "react";
+import { act, cleanup, screen } from "@testing-library/react";
 import { render } from "@/test/render-with-query-client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -9,11 +9,13 @@ import {
   setPluginSlotRegistrations,
   type PluginRegistrationSet,
 } from "@/lib/plugin-slots";
+import { notifyComposerSubmitted } from "@/lib/composer-submissions";
 import { ComposerBannersSlot } from "./PluginComposerBanners";
 import { resetAllCrashedPluginSlotsForTest } from "./PluginSlotMount";
 import {
   createComposerDraftStore,
   PluginComposerViewProvider,
+  useOptionalPluginComposerView,
   type ComposerDraftStore,
   type PluginComposerStaticView,
 } from "./plugin-composer-host";
@@ -66,9 +68,101 @@ afterEach(() => {
   resetPluginSlotStoreForTest();
   resetAllCrashedPluginSlotsForTest();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe("ComposerBannersSlot", () => {
+  it.each(["clear", "submit", "resize", "scope"])(
+    "keeps the last visible follow-up row until %s",
+    (reset) => {
+      let width = 520;
+      let height = 42;
+      let resize: () => void;
+      vi.stubGlobal(
+        "ResizeObserver",
+        class implements ResizeObserver {
+          constructor(callback: ResizeObserverCallback) {
+            resize = () => callback([], this);
+          }
+          observe() {}
+          unobserve() {}
+          disconnect() {}
+        },
+      );
+      vi.spyOn(
+        HTMLElement.prototype,
+        "getBoundingClientRect",
+      ).mockImplementation(function (this: HTMLElement) {
+        return new DOMRect(0, 0, width, this.textContent ? height : 0);
+      });
+      function Suggestion() {
+        return useOptionalPluginComposerView()?.draft.isEmpty ? (
+          <div>Suggestion</div>
+        ) : null;
+      }
+      setPluginSlotRegistrations(
+        "suggestions",
+        registrations([
+          {
+            id: "follow-up",
+            banners: [
+              { id: "suggest", chrome: "bare", component: Suggestion },
+              { id: "other", component: () => <div>Other card</div> },
+            ],
+          },
+        ]),
+      );
+      const draft = draftStore();
+      const renderSlot = (thread = "t1", hidden = false) => (
+        <Activity mode={hidden ? "hidden" : "visible"}>
+          {inComposer(
+            <ComposerBannersSlot reserveOnInput={draft} />,
+            composerView(thread),
+            draft,
+          )}
+        </Activity>
+      );
+      const view = render(renderSlot());
+      const row = screen.getByText("Suggestion").parentElement;
+      height = 87.5;
+      act(() => resize());
+      const type = (text: string) =>
+        act(() => draft.setDraft({ ...draft.getCurrent(), text }));
+      type("x");
+      expect(screen.queryByText("Suggestion")).toBeNull();
+      expect(row?.style.minHeight).toBe("87.5px");
+      expect(
+        screen.getByText("Other card").closest("section")?.parentElement?.style
+          .minHeight,
+      ).toBe("");
+      view.rerender(renderSlot("t1", true));
+      view.rerender(renderSlot());
+      width = 0;
+      act(() => resize());
+      width = 520;
+      type("xy");
+      expect(row?.style.minHeight).toBe("87.5px");
+      switch (reset) {
+        case "clear":
+          type("");
+          expect(screen.getByText("Suggestion")).toBeDefined();
+          break;
+        case "submit":
+          act(() => notifyComposerSubmitted(composerView("t1").scope));
+          break;
+        case "resize":
+          width = 400;
+          act(() => resize());
+          break;
+        case "scope":
+          view.rerender(renderSlot("t2"));
+          expect(row?.isConnected).toBe(false);
+          return;
+      }
+      expect(row?.style.minHeight).toBe("");
+    },
+  );
+
   it("collapses only the crashing banner", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     vi.spyOn(console, "warn").mockImplementation(() => {});
