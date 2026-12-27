@@ -697,7 +697,7 @@ export function ThreadScreen({
   const promptArea = composer ? (
     <ThreadDetailPromptArea
       composerId={
-        presentation.kind === "page"
+        presentation.kind === "page" && timelineEnabled
           ? THREAD_DETAIL_COMPOSER_ID
           : `${THREAD_DETAIL_COMPOSER_ID}-${instanceId}`
       }
