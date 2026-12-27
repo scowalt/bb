@@ -1,3 +1,4 @@
+import { keepNewerByUpdatedAt } from "./cache-effect-utils";
 import { cancelOptimisticQueries } from "./optimistic-query-cancellation";
 import {
   beginThreadEntityPrediction,
@@ -7,6 +8,7 @@ import {
 } from "./thread-entity-store";
 import type { QueryClient } from "@tanstack/react-query";
 import { nanoid } from "nanoid";
+import { isQueuedMessageFailedState } from "@bb/domain";
 import type {
   Environment,
   PromptHistoryEntry,
@@ -495,7 +497,7 @@ function reconcileAuthoritativeQueuedMessage({
   queuedMessage: ThreadQueuedMessage;
   threadId: string;
 }): void {
-  queryClient.setQueryData<ThreadQueuedMessageListResponse>(
+  const queue = queryClient.setQueryData<ThreadQueuedMessageListResponse>(
     threadQueuedMessagesQueryKey(threadId),
     (currentQueuedMessages) => {
       if (!currentQueuedMessages) {
@@ -506,7 +508,10 @@ function reconcileAuthoritativeQueuedMessage({
       );
       if (authoritativeIndex !== -1) {
         const nextQueuedMessages = [...currentQueuedMessages];
-        nextQueuedMessages[authoritativeIndex] = queuedMessage;
+        nextQueuedMessages[authoritativeIndex] = keepNewerByUpdatedAt(
+          currentQueuedMessages[authoritativeIndex],
+          queuedMessage,
+        );
         return nextQueuedMessages;
       }
       const optimisticIndex =
@@ -526,6 +531,20 @@ function reconcileAuthoritativeQueuedMessage({
         : currentQueuedMessages;
     },
   );
+  const held = queue?.find((message) => message.id === queuedMessage.id);
+  if (
+    held?.systemNotice === null &&
+    held.state !== "claimed" &&
+    !isQueuedMessageFailedState(held.state) &&
+    getThreadEntity(queryClient, threadId)?.list?.queuedWork === "none"
+  ) {
+    patchThreadEntity(
+      queryClient,
+      threadId,
+      { queuedWork: "waiting" },
+      held.updatedAt,
+    );
+  }
 }
 
 function removeCachedQueuedMessage({
