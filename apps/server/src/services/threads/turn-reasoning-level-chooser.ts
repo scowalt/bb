@@ -40,15 +40,9 @@ interface TurnReasoningLevelChange {
   reason: string;
 }
 
-interface ThreadLevelReading {
-  override: ReasoningLevel | null;
-  requestSequence: number | null;
-}
-
 export interface TurnReasoningLevel {
   reasoningLevel: ReasoningLevel;
   chosenBy: string | null;
-  readBeforeAsking?: ThreadLevelReading;
   change: TurnReasoningLevelChange | null;
 }
 
@@ -56,48 +50,6 @@ interface TurnLevelArgs {
   thread: Thread;
   execution: Pick<ResolvedThreadExecutionOptions, "model" | "reasoningLevel">;
   named: boolean;
-}
-
-type ThreadLevelDeps = Parameters<typeof getLastExecutionOptions>[0];
-
-function readThreadLevel(
-  deps: ThreadLevelDeps,
-  threadId: string,
-): ThreadLevelReading {
-  return {
-    override: getThread(deps.db, threadId)?.reasoningLevelOverride ?? null,
-    requestSequence:
-      getLastStoredTurnRequestEvent(deps.db, threadId)?.sequence ?? null,
-  };
-}
-
-function levelWasNamedWhileAsking(
-  deps: ThreadLevelDeps,
-  threadId: string,
-  { readBeforeAsking }: TurnReasoningLevel,
-): boolean {
-  if (readBeforeAsking === undefined) {
-    return false;
-  }
-  const current = readThreadLevel(deps, threadId);
-  return (
-    current.override !== readBeforeAsking.override ||
-    (current.requestSequence !== readBeforeAsking.requestSequence &&
-      getLastExecutionOptions(deps, threadId)?.reasoningLevelChosenBy ===
-        undefined)
-  );
-}
-
-export class LevelNamedWhileAskingError extends Error {}
-
-export function requireNoLevelNamedWhileAsking(
-  deps: ThreadLevelDeps,
-  threadId: string,
-  level: TurnReasoningLevel,
-): void {
-  if (levelWasNamedWhileAsking(deps, threadId, level)) {
-    throw new LevelNamedWhileAskingError();
-  }
 }
 
 function hasReasoningLevelOverride(
@@ -291,10 +243,8 @@ interface AttemptLevelArgs {
   execution: ResolvedThreadExecutionOptions;
   queuedRows: readonly QueuedThreadMessageRow[] | null;
   firstDispatch: boolean;
-  joinsRunningTurn: boolean;
   retrying: boolean;
   sendNow: boolean;
-  askChooser: boolean;
 }
 
 function attemptNamesLevel(args: AttemptLevelArgs): boolean {
@@ -316,23 +266,82 @@ export async function reasoningLevelForAttempt(
     execution,
     named: attemptNamesLevel(args),
   };
-  const startsATurn = thread.status === "idle" || thread.status === "error";
-  const changesTheRunningTurn =
-    args.joinsRunningTurn &&
-    deps.providerRegistry.appliesReasoningLevelMidTurn(thread.providerId);
-  const reachesTheProviderNow =
-    (startsATurn || changesTheRunningTurn) &&
-    args.askChooser &&
+  const startsATurnNow =
+    (thread.status === "idle" || thread.status === "error") &&
     !args.firstDispatch &&
     !args.retrying &&
     payload.compactFirst !== true &&
     (args.sendNow || (payload.sendAt ?? 0) <= Date.now());
-  if (!reachesTheProviderNow || isContextCommand(payload.input)) {
-    return levelWithoutAsking(deps, level);
+  return startsATurnNow && !isContextCommand(payload.input)
+    ? chooseTurnLevel(deps, level)
+    : levelWithoutAsking(deps, level);
+}
+
+function levelNamedSince(
+  deps: Pick<AppDeps, "db">,
+  threadId: string,
+  lastRequestSequence: number | undefined,
+): boolean {
+  return (
+    hasReasoningLevelOverride(deps, threadId) ||
+    (getLastStoredTurnRequestEvent(deps.db, threadId)?.sequence !==
+      lastRequestSequence &&
+      getLastExecutionOptions(deps, threadId)?.reasoningLevelChosenBy ===
+        undefined)
+  );
+}
+
+export type RunningTurnLevelAnswer =
+  | { kind: "named-meanwhile" }
+  | { kind: "answered"; level: TurnReasoningLevel };
+
+export async function askAboutRunningTurn(
+  deps: TurnChooserDeps,
+  args: AttemptLevelArgs,
+): Promise<RunningTurnLevelAnswer | null> {
+  const { execution, payload, thread } = args;
+  const asks =
+    deps.providerRegistry.appliesReasoningLevelMidTurn(thread.providerId) &&
+    !attemptNamesLevel(args) &&
+    !hasReasoningLevelOverride(deps, thread.id) &&
+    !args.retrying &&
+    payload.compactFirst !== true &&
+    (args.sendNow || (payload.sendAt ?? 0) <= Date.now()) &&
+    !isContextCommand(payload.input);
+  if (!asks) {
+    return null;
   }
-  const readBeforeAsking = readThreadLevel(deps, thread.id);
-  const chosen = await chooseTurnLevel(deps, level);
-  return level.named ? chosen : { ...chosen, readBeforeAsking };
+  const lastRequestSequence = getLastStoredTurnRequestEvent(
+    deps.db,
+    thread.id,
+  )?.sequence;
+  const level = await chooseTurnLevel(deps, {
+    thread,
+    execution,
+    named: false,
+  });
+  return levelNamedSince(deps, thread.id, lastRequestSequence)
+    ? { kind: "named-meanwhile" }
+    : { kind: "answered", level };
+}
+
+export function runningTurnLevel(
+  deps: Pick<AppDeps, "db">,
+  thread: Thread,
+  execution: ResolvedThreadExecutionOptions,
+  answer: RunningTurnLevelAnswer,
+): TurnReasoningLevel {
+  const { reasoningLevel } = execution;
+  if (answer.kind === "named-meanwhile") {
+    return {
+      reasoningLevel,
+      chosenBy: carriedReasoningLevelChooser(deps, thread, reasoningLevel),
+      change: null,
+    };
+  }
+  return answer.level.change === null
+    ? { ...answer.level, reasoningLevel }
+    : answer.level;
 }
 
 export async function reasoningLevelForEditedMessage(

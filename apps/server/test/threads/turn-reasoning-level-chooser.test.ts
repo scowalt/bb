@@ -592,35 +592,60 @@ describe("the turn reasoning level chooser", () => {
       },
     );
 
-    it("keeps a level set on the thread while a person's message waits for its answer", async () => {
-      await withTestHarness(async (harness) => {
-        const { thread } = seedRunningTurn(harness, "set-meanwhile");
-        setDisabledProviderIds(
-          harness.db,
-          harness.deps.providerRegistry
-            .list()
-            .map((registration) => registration.info.id)
-            .filter((providerId) => providerId !== "codex"),
-        );
-        installChooser(() => {
-          setThreadExecutionOverride(harness.db, {
-            threadId: thread.id,
-            reasoningLevelOverride: "high",
+    it.each([
+      {
+        name: "message",
+        deliver: (harness: TestAppHarness, threadId: string) =>
+          send(harness, threadId),
+      },
+      {
+        name: "queued message sent now",
+        deliver: async (harness: TestAppHarness, threadId: string) => {
+          await send(harness, threadId, { mode: "queue-if-active" });
+          const [row] = listQueuedThreadMessages(harness.db, threadId);
+          await post(
+            harness,
+            `/threads/${threadId}/queued-messages/${row?.id}/send`,
+            { mode: "steer" },
+          );
+        },
+      },
+    ])(
+      "keeps a level set on the thread while a person's $name waits for its answer",
+      async ({ deliver }) => {
+        await withTestHarness(async (harness) => {
+          const { thread } = seedRunningTurn(harness, "set-meanwhile");
+          setDisabledProviderIds(
+            harness.db,
+            harness.deps.providerRegistry
+              .list()
+              .map((registration) => registration.info.id)
+              .filter((providerId) => providerId !== "codex"),
+          );
+          installChooser(() => {
+            setThreadExecutionOverride(harness.db, {
+              threadId: thread.id,
+              reasoningLevelOverride: "high",
+            });
+            return { reasoningLevel: "low", reason: "weekly pace" };
           });
-          return { reasoningLevel: "low", reason: "weekly pace" };
-        });
 
-        await expect(send(harness, thread.id)).resolves.toMatchObject({
-          delivery: "sent",
-        });
+          await deliver(harness, thread.id);
 
-        expect(recordedLevels(harness, thread.id)).toEqual(["medium", "high"]);
-        expect(
-          getThreadExecutionOverride(harness.db, thread.id)
-            ?.reasoningLevelOverride,
-        ).toBe("high");
-      });
-    });
+          expect(recordedLevels(harness, thread.id)).toEqual([
+            "medium",
+            "high",
+          ]);
+          expect(
+            getThreadExecutionOverride(harness.db, thread.id)
+              ?.reasoningLevelOverride,
+          ).toBe("high");
+          expect(listQueuedThreadMessages(harness.db, thread.id)).toHaveLength(
+            0,
+          );
+        });
+      },
+    );
 
     it("sends two messages that wait for its answer together, each at its level", async () => {
       await withTestHarness(async (harness) => {
@@ -642,17 +667,31 @@ describe("the turn reasoning level chooser", () => {
       });
     });
 
-    it("hears that the joining message named its level", async () => {
+    it("is not asked when the joining message names its level", async () => {
       await withTestHarness(async (harness) => {
         const { thread } = seedRunningTurn(harness, "named-join");
-        const requests = chooserAnswering(null);
+        const requests = chooserAnswering("high");
 
         await send(harness, thread.id, { reasoningLevel: "low" });
 
         expect(await commandedLevel(harness, thread.id)).toBe("low");
-        expect(
-          requests.map((request) => [request.source, request.reasoningLevel]),
-        ).toEqual([["explicit", "low"]]);
+        await expectOnlyAPlainFollowUpToBeAsked(harness, requests);
+      });
+    });
+
+    it("is not asked when the thread's setting names the level", async () => {
+      await withTestHarness(async (harness) => {
+        const { thread } = seedRunningTurn(harness, "set-join");
+        setThreadExecutionOverride(harness.db, {
+          threadId: thread.id,
+          reasoningLevelOverride: "low",
+        });
+        const requests = chooserAnswering("high");
+
+        await send(harness, thread.id);
+
+        expect(await commandedLevel(harness, thread.id)).toBe("low");
+        await expectOnlyAPlainFollowUpToBeAsked(harness, requests);
       });
     });
 

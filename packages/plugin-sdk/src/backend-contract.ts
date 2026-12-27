@@ -2201,11 +2201,12 @@ export interface PluginProviders {
    * Register the one chooser that picks the reasoning level of a turn on a
    * thread that already exists (see docs/api_to_audit.md before relying on
    * it). Core calls it before a message, or an edited message, starts a turn,
-   * before a message joins a running turn of a provider that declares
-   * `capabilities.appliesReasoningLevelMidTurn`, and again when it shows the
-   * level the next turn would use. It does not call it for a thread's first
-   * message, a message that joins another provider's running turn, a retry,
-   * or compaction. A returned level replaces the level of that turn, and the turn records it with this plugin's id as
+   * before a message that names no level joins a running turn of a provider
+   * that declares `capabilities.appliesReasoningLevelMidTurn`, and again when
+   * it shows the level the next turn would use. It does not call it for a
+   * thread's first message, a message that joins another provider's running
+   * turn, a retry, or compaction. A returned level replaces the level of that
+   * turn, and the turn records it with this plugin's id as
    * `reasoningLevelChosenBy`. A `null` answer, a throw, a call that outlasts 3
    * seconds, or a standard level the thread's provider does not list leaves
    * the level as it was; any other string is accepted, as it is for a message.

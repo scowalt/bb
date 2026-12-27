@@ -74,12 +74,12 @@ import {
 } from "./server-placed-thread.js";
 import { buildExecutionOptions } from "./thread-commands.js";
 import {
-  LevelNamedWhileAskingError,
+  askAboutRunningTurn,
   logTurnReasoningLevelChange,
   queuedExecutionInputSources,
   reasoningLevelForAttempt,
   reasoningLevelForEditedMessage,
-  requireNoLevelNamedWhileAsking,
+  runningTurnLevel,
   withTurnReasoningLevel,
   type TurnReasoningLevel,
 } from "./turn-reasoning-level-chooser.js";
@@ -397,7 +397,6 @@ async function runOperationDispatch(
 
 interface DispatchAttemptRun {
   deliveryMode: QueuedMessageDeliveryMode;
-  keepsNamedLevel?: boolean;
   reattempted: boolean;
 }
 
@@ -503,24 +502,33 @@ async function runDispatchAttempt(
   const heldUntilTurnEnds =
     serverPlaced && !isServerPlacedProviderSteerable(deps, thread.providerId);
 
-  const execution = await buildExecutionOptions(
-    deps,
-    payload,
-    args.executionDefaults ?? { threadId: thread.id },
-  );
+  const executionDefaults = args.executionDefaults ?? { threadId: thread.id };
+  let execution = await buildExecutionOptions(deps, payload, executionDefaults);
   const executionInputSources =
     claimed?.[0]?.executionInputSources ?? payload.executionInputSources ?? {};
-  const turnLevel = await reasoningLevelForAttempt(deps, {
+  const levelArgs = {
     thread,
     payload,
     execution,
     queuedRows: claimed,
     firstDispatch,
-    joinsRunningTurn: attempt === "join-turn",
     retrying: args.retryOf !== undefined,
     sendNow,
-    askChooser: run.keepsNamedLevel !== true,
-  });
+  };
+  const runningTurnAnswer =
+    attempt === "join-turn" ? await askAboutRunningTurn(deps, levelArgs) : null;
+  let turnLevel: TurnReasoningLevel;
+  if (runningTurnAnswer === null) {
+    turnLevel = await reasoningLevelForAttempt(deps, levelArgs);
+  } else {
+    if (runningTurnAnswer.kind === "named-meanwhile") {
+      const { reasoningLevel: _outdated, ...unnamed } = payload;
+      payload = unnamed;
+      args = { ...args, payload };
+    }
+    execution = await buildExecutionOptions(deps, payload, executionDefaults);
+    turnLevel = runningTurnLevel(deps, thread, execution, runningTurnAnswer);
+  }
   const turnExecution = withTurnReasoningLevel(execution, turnLevel);
   const { compactFirst: _compactFirst, ...messagePayload } = payload;
   const resolvedPayload = resolveExecutionIntoPayload(
@@ -838,7 +846,6 @@ async function runDispatchAttempt(
     ) {
       throw new DispatchThreadChangedError();
     }
-    requireNoLevelNamedWhileAsking({ db: tx }, thread.id, turnLevel);
     if (claimed !== null) {
       consumeClaimedRows(claimed, thread.id, respectManualStopPause)({ tx });
     }
@@ -890,12 +897,6 @@ async function runDispatchAttempt(
         thread,
       });
     } catch (error) {
-      if (error instanceof LevelNamedWhileAskingError) {
-        return runDispatchAttempt(deps, args, {
-          ...run,
-          keepsNamedLevel: true,
-        });
-      }
       if (!(error instanceof DispatchThreadChangedError)) {
         throw error;
       }
@@ -947,9 +948,6 @@ async function runDispatchAttempt(
       beforeAppendInTransaction,
     });
   } catch (error) {
-    if (error instanceof LevelNamedWhileAskingError) {
-      return runDispatchAttempt(deps, args, { ...run, keepsNamedLevel: true });
-    }
     if (!(error instanceof DispatchThreadChangedError)) {
       throw error;
     }
