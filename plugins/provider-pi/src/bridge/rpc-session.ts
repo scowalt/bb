@@ -533,6 +533,13 @@ export class PiRpcSession {
     });
   }
 
+  async setThinkingLevel(level: string): Promise<void> {
+    await this.requireChild().requestOk(
+      { type: "set_thinking_level", level },
+      CHANNEL_REQUEST_TIMEOUT_MS,
+    );
+  }
+
   async compact(): Promise<void> {
     const child = this.requireChild();
     if (this.isProcessing) {

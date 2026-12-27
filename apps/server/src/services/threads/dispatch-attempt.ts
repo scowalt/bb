@@ -524,6 +524,7 @@ async function runDispatchAttempt(
     execution,
     queuedRows: claimed,
     firstDispatch,
+    joinsRunningTurn: attempt === "join-turn",
     retrying: args.retryOf !== undefined,
     sendNow,
   });

@@ -1115,11 +1115,15 @@ Docs: `providers.md`.
 Registers the one chooser that picks the reasoning level of a turn on a thread
 that already exists. bb asks it when a message, or an edited message, is about
 to start a turn on an idle thread, including a queued message that became
-eligible and bb's own notices. It also asks when it shows the level the next
-turn would use: the default execution options of a thread, and the level a
-fork copies. It does not ask for a thread's first message, a message that
-joins a running turn, a message that has to wait for the running turn, a
-retry, or compaction.
+eligible and bb's own notices. If the provider declares
+`capabilities.appliesReasoningLevelMidTurn`, it also asks about once a minute
+during a turn whose level the chooser picked. The next message on the thread brings
+that answer along if it joins the turn and names no level, and never waits for
+it. An answer about an earlier message is dropped.
+It also asks when it shows the level the next turn would use: the default
+execution options of a thread, and the level a fork copies. It does not ask for
+a thread's first message, a message that joins a running turn, a message that
+has to wait for the running turn, a retry, or compaction.
 
 The request has the thread, project, machine, provider, model, the level the
 turn would run at, and `source`. `source` is `explicit` when the message or the
