@@ -1,7 +1,7 @@
 import type { Host } from "@bb/domain";
 import { searchPickerOptions } from "@bb/fuzzy-match";
 
-export const MACHINE_SEARCH_MIN_OPTIONS = 5;
+export const MACHINE_SEARCH_MIN_OPTIONS = 3;
 
 export function searchMachineHosts(
   hosts: readonly Host[],

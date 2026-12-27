@@ -79,7 +79,10 @@ import {
   NewThreadPromptBox,
   type NewThreadPromptBoxProps,
 } from "@/components/promptbox/NewThreadPromptBox";
-import { buildProviderPromptActionProps } from "@bb/client-core";
+import {
+  buildProviderPromptActionProps,
+  PROJECT_CHECKOUT_ENVIRONMENT_PROVIDER_ID,
+} from "@bb/client-core";
 import type { PromptMentionLinkResolver } from "@bb/client-core";
 import {
   type ComposerDraftStore,
@@ -1470,11 +1473,21 @@ export function NewThreadComposer({
   );
   const handleSelectHost = useCallback(
     (hostId: string) => {
-      const provider = resolveHostEnvironmentProvider({
-        currentProvider: selectedEnvironmentProvider ?? null,
-        providers: environmentProvidersByHostId.get(hostId) ?? [],
-      });
-      if (provider === null) return;
+      const provider =
+        resolveHostEnvironmentProvider({
+          currentProvider: selectedEnvironmentProvider ?? null,
+          providers:
+            environmentProvidersByHostId
+              .get(hostId)
+              ?.filter(
+                (candidate) => candidate.requires.projectless === isProjectless,
+              ) ?? [],
+        }) ??
+        environmentProviders?.find(
+          (candidate) =>
+            candidate.id === PROJECT_CHECKOUT_ENVIRONMENT_PROVIDER_ID,
+        );
+      if (provider === undefined) return;
       changeEnvironment(encodeProviderValue(provider.id), {
         type: "existing",
         hostId,
@@ -1482,7 +1495,9 @@ export function NewThreadComposer({
     },
     [
       changeEnvironment,
+      environmentProviders,
       environmentProvidersByHostId,
+      isProjectless,
       selectedEnvironmentProvider,
     ],
   );
@@ -2328,6 +2343,7 @@ export function NewThreadComposer({
               ),
             environmentProviderInputsSlot:
               missingCheckoutHost?.status === "connected" &&
+              missingCheckoutHost.lifecycle.phase === "active" &&
               options.onRequestMachineSetup ? (
                 <Button
                   type="button"
