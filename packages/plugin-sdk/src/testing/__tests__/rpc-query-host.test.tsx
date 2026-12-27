@@ -330,6 +330,65 @@ it(
     }
   },
 );
+
+it.each([
+  { method: "value", input: "a", keyed: false, cachedInput: "a" },
+  {
+    method: "streamRows",
+    input: { keys: ["a"] },
+    keyed: true,
+    cachedInput: { keys: ["a"] },
+  },
+  {
+    method: "rows",
+    input: { keys: ["a"] },
+    keyed: true,
+    cachedInput: { keyed: true },
+  },
+])(
+  "tracks $method refreshes without scanning the query cache",
+  async ({ method, input, keyed, cachedInput }) => {
+    const queryClient = new QueryClient();
+    const host = {
+      queryClient,
+      pluginId: "demo",
+      subscribe: () => () => {},
+      call: vi.fn(),
+    };
+    const hooks = createRpcQueryHooks(() => host);
+    const scan = vi.spyOn(queryClient.getQueryCache(), "getAll");
+    const read = { pluginId: "demo", method, input, keyed };
+    const probe = renderHook(
+      (only: object | undefined) =>
+        hooks.experimental_useRpcRefresh(only).isRefreshing,
+      { initialProps: read },
+    );
+    try {
+      expect(probe.result.current).toBe(false);
+      let finish!: (value: number) => void;
+      const pending = new Promise<number>((resolve) => {
+        finish = resolve;
+      });
+      const fetch = queryClient.prefetchQuery({
+        queryKey: ["plugin-rpc", "demo", method, cachedInput],
+        queryFn: () => pending,
+      });
+      await waitFor(() => expect(probe.result.current).toBe(true));
+      probe.rerender({ ...read, input: "b", keyed: false });
+      expect(probe.result.current).toBe(false);
+      expect(scan).not.toHaveBeenCalled();
+      probe.rerender(undefined);
+      expect(probe.result.current).toBe(true);
+      finish(1);
+      await fetch;
+      await waitFor(() => expect(probe.result.current).toBe(false));
+    } finally {
+      probe.unmount();
+      queryClient.clear();
+    }
+  },
+);
+
 it("targets ordinary and keyed V1 hooks by the same exact identity as a state watch", async () => {
   const queryClient = new QueryClient();
   const contract = defineRpcContract({
