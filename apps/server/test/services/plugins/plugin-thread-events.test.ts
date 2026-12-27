@@ -1,4 +1,8 @@
-import { getLatestThreadSequence, getOwnerUserId } from "@bb/db";
+import { getLatestThreadSequence, getOwnerUserId, getThread } from "@bb/db";
+import {
+  groupHostDaemonEvents,
+  type HostDaemonEventEnvelope,
+} from "@bb/host-daemon-contract";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -16,6 +20,7 @@ import {
   seedTurnStarted,
   seedThread,
 } from "../../helpers/seed.js";
+import { internalAuthHeaders } from "../../helpers/commands.js";
 import { createUserQuestionPayload } from "../../helpers/pending-interactions.js";
 import {
   createTestAppHarness,
@@ -32,6 +37,7 @@ interface RecordedThreadPayload {
     visibility?: "hidden" | "visible";
   };
   lastAssistantText?: string | null;
+  experimental_contextCompactionOnly?: true;
   error?: string | null;
 }
 
@@ -181,6 +187,105 @@ describe("plugin thread lifecycle events", () => {
       expect(entry?.handlerStats.errorCount).toBe(0);
     } finally {
       delete globals.__idleEvents;
+      await cleanup();
+    }
+  });
+
+  it("leaves a top-level thread read, and says so in thread.idle, when a turn only compacted it", async () => {
+    const recorded: RecordedThreadPayload[] = [];
+    globals.__compactionIdleEvents = recorded;
+    const { harness, cleanup } = await setUpPluginHarness(`
+      export default function plugin(bb: any) {
+        bb.events.on("thread.idle", (payload: any) => {
+          (globalThis as any).__compactionIdleEvents.push(payload);
+        });
+      }
+    `);
+    try {
+      const { session, thread } = seedThreadFixture(harness, {
+        thread: { status: "idle" },
+      });
+      const providerThreadId = "pi-session";
+      const postTurn = async (
+        turnId: string,
+        events: HostDaemonEventEnvelope["event"][],
+      ) => {
+        const base = {
+          threadId: thread.id,
+          providerThreadId,
+          scope: turnScope(turnId),
+        };
+        const response = await harness.app.request("/internal/session/events", {
+          method: "POST",
+          headers: internalAuthHeaders(harness),
+          body: JSON.stringify({
+            sessionId: session.id,
+            eventGroups: groupHostDaemonEvents(
+              [
+                { ...base, type: "turn/started" as const },
+                ...events,
+                {
+                  ...base,
+                  type: "turn/completed" as const,
+                  status: "completed" as const,
+                },
+              ].map((event) => ({ threadId: thread.id, event })),
+            ),
+          }),
+        });
+        expect(response.status).toBe(200);
+        return getThread(harness.db, thread.id)!;
+      };
+
+      const compacted = await postTurn("turn-compaction", [
+        {
+          type: "item/started",
+          threadId: thread.id,
+          providerThreadId,
+          scope: turnScope("turn-compaction"),
+          item: { type: "contextCompaction", id: "compaction-1" },
+        },
+        {
+          type: "thread/compacted",
+          threadId: thread.id,
+          providerThreadId,
+          scope: turnScope("turn-compaction"),
+        },
+      ]);
+      expect(compacted.status).toBe("idle");
+      expect(compacted.latestAttentionAt).toBe(thread.latestAttentionAt);
+      await vi.waitFor(() => expect(recorded).toHaveLength(1));
+
+      const worked = await postTurn("turn-work", [
+        {
+          type: "item/completed",
+          threadId: thread.id,
+          providerThreadId,
+          scope: turnScope("turn-work"),
+          item: { type: "agentMessage", id: "reply-1", text: "Done." },
+        },
+      ]);
+      expect(worked.latestAttentionAt).toBeGreaterThan(
+        thread.latestAttentionAt,
+      );
+
+      await vi.waitFor(() => expect(recorded).toHaveLength(2));
+      expect(
+        recorded.map(
+          ({ lastAssistantText, experimental_contextCompactionOnly }) => ({
+            lastAssistantText,
+            experimental_contextCompactionOnly,
+          }),
+        ),
+      ).toEqual([
+        { lastAssistantText: null, experimental_contextCompactionOnly: true },
+        {
+          lastAssistantText: "Done.",
+          experimental_contextCompactionOnly: undefined,
+        },
+      ]);
+    } finally {
+      delete globals.__compactionIdleEvents;
       await cleanup();
     }
   });

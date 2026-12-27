@@ -837,6 +837,24 @@ describe("push sender", () => {
     }
   });
 
+  it("stays silent when the turn that ended only compacted the thread's context", async () => {
+    const host = await setup();
+    try {
+      await host.addSubscription();
+      const thread = host.setThread();
+      await host.harness.behavior.emitThreadEvent("thread.idle", {
+        thread,
+        lastAssistantText: null,
+        experimental_contextCompactionOnly: true,
+      });
+      await waitForCoalesce();
+      expect(host.expo.requests).toEqual([]);
+      expect(host.clientSignals()).toEqual([]);
+    } finally {
+      await host.cleanup();
+    }
+  });
+
   it("drops child, read, hidden, archived, and stale-status events", async () => {
     let now = 1_000;
     const host = await setup({ now: () => now });

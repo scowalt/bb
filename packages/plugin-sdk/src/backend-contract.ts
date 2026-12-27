@@ -353,8 +353,15 @@ export interface PluginThreadEventPayloads {
   /** Fired when a thread transitions into `active`. */
   "thread.active": { thread: ThreadResponse };
   /** Fired when a thread transitions into `idle`. `lastAssistantText` is
-   * assembled the same way GET /threads/:id/output is. */
-  "thread.idle": { thread: ThreadResponse; lastAssistantText: string | null };
+   * assembled the same way GET /threads/:id/output is.
+   * `experimental_contextCompactionOnly` is present when the turn that ended
+   * only compacted the thread's context: the agent did no work, and
+   * `lastAssistantText` is null. Experimental: see docs/api_to_audit.md. */
+  "thread.idle": {
+    thread: ThreadResponse;
+    lastAssistantText: string | null;
+    experimental_contextCompactionOnly?: true;
+  };
   /** Fired when a thread transitions into `error`. `error` is the latest
    * system/error event message, when one exists. */
   "thread.failed": { thread: ThreadResponse; error: string | null };

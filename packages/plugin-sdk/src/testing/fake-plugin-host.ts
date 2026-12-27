@@ -1,5 +1,6 @@
 import { testGraph } from "../internal/test-graph.js";
 import { createFakePeople, type FakePeople } from "./people.js";
+import { withPlainNames } from "../internal/preview-names.js";
 import { createProducts } from "../internal/thread-service.js";
 import { experimental_PluginRpcCallError } from "../rpc-contract.js";
 import {
@@ -2479,7 +2480,10 @@ function createFakePluginHostInternal(
     },
 
     async emitThreadEvent(event, payload) {
-      const { errors } = await deliverThreadEvent(event, payload);
+      const { errors } = await deliverThreadEvent(
+        event,
+        withPlainNames(payload),
+      );
       const settled = settledEventFor(event, payload);
       if (settled !== null) {
         errors.push(

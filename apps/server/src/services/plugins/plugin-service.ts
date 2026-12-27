@@ -11,6 +11,7 @@ import {
   capturePluginUse,
   forgetPluginRecommendation,
 } from "./plugin-use-telemetry.js";
+import { withPlainNames } from "@get-bb/plugin-sdk/internal/plain-names";
 import { rpcResponseTags } from "@get-bb/plugin-sdk/internal/rpc-tags";
 import type {
   PluginRpcDiscoveryQuery,
@@ -1777,10 +1778,15 @@ export function createPluginService(deps: PluginServiceDeps): PluginService {
           thread: buildThreadDto(thread),
         }));
       },
-      emitThreadIdle(thread) {
+      emitThreadIdle(thread, contextCompactionOnly) {
         emitThreadEvent("thread.idle", () => ({
           thread: buildThreadDto(thread),
           lastAssistantText: getLatestTurnFinalOutput(deps.db, thread.id),
+          ...(contextCompactionOnly
+            ? withPlainNames({
+                experimental_contextCompactionOnly: true as const,
+              })
+            : {}),
         }));
         emitThreadEvent("experimental_thread.settled", () => ({
           outcome: "completed",

@@ -8,6 +8,7 @@ import type {
   ChangeEvents,
   DecisionEvents,
 } from "@get-bb/plugin-sdk/internal/graph-types";
+import type { Plain } from "@get-bb/plugin-sdk/internal/plain-names";
 import {
   type AppView,
   type Local,
@@ -68,7 +69,7 @@ export function declare(
 
 type Listener<T> = (payload: T) => void | Promise<void>;
 type Happened<E extends PluginThreadEventName> = NativeEvent<
-  Listener<PluginThreadEventPayloads[E]>
+  Listener<Plain<PluginThreadEventPayloads[E]>>
 >;
 type Changed<E extends keyof ChangeEvents, Id extends string> = NativeEvent<
   Listener<ChangeEvents[E]>,
