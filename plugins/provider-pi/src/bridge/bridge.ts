@@ -1138,6 +1138,33 @@ async function handleTurnStart(
   }
 }
 
+function applySteerThinkingLevel(
+  threadId: string,
+  threadSession: ThreadSession,
+  options: TurnSteerParams["options"],
+): void {
+  const { thinkingLevel } = buildPiTurnOptions(options);
+  if (
+    thinkingLevel === undefined ||
+    thinkingLevel === threadSession.construction.thinkingLevel
+  ) {
+    return;
+  }
+  threadSession.session.setThinkingLevel(thinkingLevel).then(
+    () => {
+      threadSession.construction = {
+        ...threadSession.construction,
+        thinkingLevel,
+      };
+    },
+    (error: unknown) => {
+      process.stderr.write(
+        `pi kept its reasoning level for the running turn of ${threadId}: ${error instanceof Error ? error.message : String(error)}\n`,
+      );
+    },
+  );
+}
+
 async function handleTurnSteer(
   id: string | number,
   params: TurnSteerParams,
@@ -1162,6 +1189,7 @@ async function handleTurnSteer(
     return;
   }
   try {
+    applySteerThinkingLevel(params.threadId, threadSession, params.options);
     await threadSession.session.steer(
       text,
       images.length > 0 ? images : undefined,

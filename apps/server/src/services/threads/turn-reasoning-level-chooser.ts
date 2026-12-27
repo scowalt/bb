@@ -1,5 +1,7 @@
 import {
+  getLastStoredTurnRequestEvent,
   getThread,
+  listRunningThreads,
   setThreadExecutionOverride,
   setThreadStartupContext,
   type QueuedThreadMessageExecution,
@@ -30,6 +32,16 @@ import {
   providerSupportsReasoningLevel,
   type ExistingThreadExecutionInputRequest,
 } from "./thread-execution-plan.js";
+
+const RUNNING_TURN_ANSWER_MAX_AGE_MS = 3 * 60_000;
+
+interface RunningTurnAnswer {
+  answeredAt: number;
+  askedAbout: { model: string; requestSequence: number };
+  level: TurnReasoningLevel;
+}
+
+const runningTurnAnswers = new Map<string, RunningTurnAnswer>();
 
 type TurnChooserDeps = Pick<AppDeps, "db" | "logger" | "providerRegistry">;
 
@@ -236,12 +248,87 @@ export function keepReasoningLevelNamedOnClear(
   });
 }
 
+function lastRequestTheChooserPicked(
+  deps: Pick<AppDeps, "db">,
+  threadId: string,
+): number | null {
+  const pluginId =
+    pluginExecutionChooserBridge()?.getTurnReasoningLevelChooser()?.pluginId;
+  const chosenBy = getLastExecutionOptions(
+    deps,
+    threadId,
+  )?.reasoningLevelChosenBy;
+  return pluginId !== undefined &&
+    chosenBy === pluginId &&
+    !hasReasoningLevelOverride(deps, threadId)
+    ? (getLastStoredTurnRequestEvent(deps.db, threadId)?.sequence ?? null)
+    : null;
+}
+
+export function listTurnsTheChooserMayChange(deps: TurnChooserDeps): Thread[] {
+  const threads = listRunningThreads(deps.db).flatMap(({ id }) => {
+    const thread = getThread(deps.db, id);
+    return thread?.status === "active" &&
+      deps.providerRegistry.appliesReasoningLevelMidTurn(thread.providerId) &&
+      lastRequestTheChooserPicked(deps, id) !== null
+      ? [thread]
+      : [];
+  });
+  const listed = new Set(threads.map(({ id }) => id));
+  for (const threadId of runningTurnAnswers.keys()) {
+    if (!listed.has(threadId)) runningTurnAnswers.delete(threadId);
+  }
+  return threads;
+}
+
+export async function askAboutRunningTurn(
+  deps: TurnChooserDeps & Pick<AppDeps, "hub">,
+  thread: Thread,
+): Promise<void> {
+  const requestSequence = lastRequestTheChooserPicked(deps, thread.id);
+  if (requestSequence === null) return;
+  const execution = await buildExecutionOptions(
+    deps,
+    {},
+    { threadId: thread.id },
+  );
+  const level = await chooseTurnLevel(deps, {
+    thread,
+    execution,
+    named: false,
+  });
+  runningTurnAnswers.set(thread.id, {
+    answeredAt: Date.now(),
+    askedAbout: {
+      model: execution.model,
+      requestSequence,
+    },
+    level,
+  });
+}
+
+function answerForRunningTurn(
+  deps: Pick<AppDeps, "db">,
+  threadId: string,
+  model: string,
+): TurnReasoningLevel | null {
+  const answer = runningTurnAnswers.get(threadId);
+  return answer !== undefined &&
+    Date.now() - answer.answeredAt <= RUNNING_TURN_ANSWER_MAX_AGE_MS &&
+    answer.askedAbout.model === model &&
+    answer.askedAbout.requestSequence ===
+      lastRequestTheChooserPicked(deps, threadId)
+    ? answer.level
+    : null;
+}
+
 interface AttemptLevelArgs {
   thread: Thread;
   payload: SendMessageRequest;
   execution: ResolvedThreadExecutionOptions;
   queuedRows: readonly QueuedThreadMessageRow[] | null;
   firstDispatch: boolean;
+  joinsRunningTurn: boolean;
   retrying: boolean;
   sendNow: boolean;
 }
@@ -265,15 +352,20 @@ export async function reasoningLevelForAttempt(
     execution,
     named: attemptNamesLevel(args),
   };
-  const startsATurnNow =
-    (thread.status === "idle" || thread.status === "error") &&
+  const canAskNow =
     !args.firstDispatch &&
     !args.retrying &&
     payload.compactFirst !== true &&
-    (args.sendNow || (payload.sendAt ?? 0) <= Date.now());
-  return startsATurnNow && !isContextCommand(payload.input)
-    ? chooseTurnLevel(deps, level)
-    : levelWithoutAsking(deps, level);
+    (args.sendNow || (payload.sendAt ?? 0) <= Date.now()) &&
+    !isContextCommand(payload.input);
+  if (canAskNow && (thread.status === "idle" || thread.status === "error")) {
+    return chooseTurnLevel(deps, level);
+  }
+  const answer =
+    canAskNow && args.joinsRunningTurn && !level.named
+      ? answerForRunningTurn(deps, thread.id, execution.model)
+      : null;
+  return answer ?? levelWithoutAsking(deps, level);
 }
 
 export async function reasoningLevelForEditedMessage(
