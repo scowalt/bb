@@ -1,6 +1,6 @@
-import type { MachineIconInput } from "@bb/domain/machine-icon";
 import {
   findLocalPathProjectSourceForHost,
+  type Host,
   type ProjectSource,
   type ThreadListEntry,
 } from "@bb/domain";
@@ -114,7 +114,7 @@ export function resolveNewThreadHostEnvironmentProvider({
 export function buildReuseThreadOptions(
   threads: readonly ThreadListEntry[],
   hostNameById: ReadonlyMap<string, string> | null = null,
-  machineByHostId: ReadonlyMap<string, MachineIconInput> | null = null,
+  machineByHostId: ReadonlyMap<string, Host> | null = null,
 ): ReuseThreadOption[] {
   const threadsByEnvironmentId = new Map<string, ThreadListEntry[]>();
   const branchByEnvironmentId = new Map<string, string | null>();

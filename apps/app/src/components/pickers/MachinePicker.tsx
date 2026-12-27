@@ -16,16 +16,17 @@ import {
   COARSE_POINTER_ICON_SIZE_CLASS,
 } from "@bb/shared-ui/coarse-pointer-sizing";
 import { LIST_HOVER_TRANSITION } from "@bb/shared-ui/motion";
+import { PICKER_MOBILE_CLASS_NAME } from "@bb/shared-ui/picker-layout";
 import { MachineStatusDot } from "@/components/machines/MachineStatusDot";
-import { selectHosts, selectPrimaryHost } from "@/hooks/queries/host-queries";
+import {
+  machinePhaseLabel,
+  machineStatusTone,
+} from "@/components/machines/machine-status";
+import { selectHosts } from "@/hooks/queries/host-queries";
 import { formatRelativeTime } from "@/lib/relative-time";
 import { cn } from "@bb/shared-ui/lib/utils";
 import { formatHostUpdateStatus } from "@/lib/host-update-status";
-import {
-  MachineLabel,
-  type MachineLabelHost,
-} from "@/components/machines/MachineLabel";
-import type { MachineProviderPresentation } from "@/components/plugin/MachineProviderIcon";
+import { MachineLabel } from "@/components/machines/MachineLabel";
 import {
   OPTION_BASE_CLASS_NAME,
   OPTION_INTERACTIVE_CLASS_NAME,
@@ -38,10 +39,10 @@ import {
 } from "./machine-picker-search";
 import { useResetPickerScroll } from "@bb/shared-ui/hooks/use-reset-picker-scroll";
 
-export const MACHINE_BADGE_CLASS_NAME =
+const MACHINE_BADGE_CLASS_NAME =
   "shrink-0 rounded-sm border border-border bg-muted/40 px-1.5 py-0.5 text-2xs leading-none text-subtle-foreground";
 
-export function orderLocalHostFirst(
+function orderLocalHostFirst(
   hosts: readonly Host[],
   localDaemonHostId: string | null,
 ): Host[] {
@@ -52,48 +53,47 @@ export function orderLocalHostFirst(
   );
 }
 
-interface MachinePickerUIProps {
+export interface MachinePickerHosts {
   hosts: readonly Host[];
   localDaemonHostId: string | null;
-  primaryHostId: string | null;
+}
+
+interface MachinePickerUIProps extends MachinePickerHosts {
   selectedHostId: string | null;
   onChange: (hostId: string) => void;
   muted?: boolean;
   disabled?: boolean;
   className?: string;
   modal?: boolean;
-  machineProviders?: readonly MachineProviderPresentation[];
 }
 
 export function MachinePickerUI({
   hosts,
   localDaemonHostId,
-  primaryHostId,
   selectedHostId,
   onChange,
   muted,
   disabled = false,
   className,
   modal = false,
-  machineProviders = [],
 }: MachinePickerUIProps) {
   const [open, setOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const commandRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const listRef = useResetPickerScroll<HTMLDivElement>(searchQuery);
-  const availableHosts = useMemo(() => selectHosts(hosts, "all"), [hosts]);
-  const selectedHost = useMemo(
-    () =>
-      availableHosts.find((host) => host.id === selectedHostId) ??
-      selectPrimaryHost(availableHosts, primaryHostId),
-    [availableHosts, primaryHostId, selectedHostId],
+  const availableHosts = useMemo(
+    () => selectHosts(hosts, "persistent"),
+    [hosts],
+  );
+  const selectedHost = availableHosts.find(
+    (host) => host.id === selectedHostId,
   );
   const orderedHosts = useMemo(
     () => orderLocalHostFirst(availableHosts, localDaemonHostId),
     [availableHosts, localDaemonHostId],
   );
-  const showSearch = availableHosts.length > MACHINE_SEARCH_MIN_OPTIONS;
+  const showSearch = availableHosts.length >= MACHINE_SEARCH_MIN_OPTIONS;
   const filteredHosts = useMemo(
     () =>
       showSearch ? searchMachineHosts(orderedHosts, searchQuery) : orderedHosts,
@@ -115,6 +115,8 @@ export function MachinePickerUI({
     }
   };
 
+  if (availableHosts.length < 2) return null;
+
   return (
     <Popover open={open} onOpenChange={handleOpenChange} modal={modal}>
       <PopoverTrigger asChild disabled={disabled}>
@@ -122,9 +124,10 @@ export function MachinePickerUI({
           type="button"
           variant="ghost"
           size="sm"
-          aria-label="Machine"
+          aria-label="Host"
+          aria-description={selectedHost?.name}
           disabled={disabled}
-          data-promptbox-shrinkable-control=""
+          data-promptbox-shrinkable-control="machine"
           className={cn(
             OPTION_BASE_CLASS_NAME,
             !disabled && OPTION_INTERACTIVE_CLASS_NAME,
@@ -134,16 +137,21 @@ export function MachinePickerUI({
             className,
           )}
         >
-          <span className={OPTION_TRIGGER_CONTENT_CLASS_NAME}>
+          <span
+            className={OPTION_TRIGGER_CONTENT_CLASS_NAME}
+            title={selectedHost?.name}
+          >
             {selectedHost == null ? (
-              <span className="min-w-0 truncate">Machine</span>
+              <>
+                <Icon
+                  name="Laptop"
+                  className={COARSE_POINTER_COMPACT_ICON_SIZE_SHRINK_CLASS}
+                />
+                <span className="min-w-0 truncate">Host</span>
+              </>
             ) : (
               <MachineLabel
                 host={selectedHost}
-                machineProvider={findMachineProvider(
-                  selectedHost,
-                  machineProviders,
-                )}
                 iconClassName={COARSE_POINTER_COMPACT_ICON_SIZE_SHRINK_CLASS}
               />
             )}
@@ -161,8 +169,9 @@ export function MachinePickerUI({
       </PopoverTrigger>
       <PopoverContent
         align="start"
-        aria-label="Machine"
-        mobileTitle="Machine"
+        aria-label="Host"
+        mobileTitle="Host"
+        mobileClassName={showSearch ? PICKER_MOBILE_CLASS_NAME : undefined}
         autoFocusRef={showSearch ? searchInputRef : commandRef}
         className="flex w-72 flex-col overflow-hidden p-0 max-md:min-h-0 max-md:w-full max-md:flex-1"
       >
@@ -189,16 +198,21 @@ export function MachinePickerUI({
             <CommandGroup>
               {filteredHosts.map((host) => {
                 const connected = host.status === "connected";
+                const selectable =
+                  connected && host.lifecycle.phase === "active";
+                const status =
+                  formatHostUpdateStatus(host) ??
+                  machinePhaseLabel(host.lifecycle);
                 return (
                   <CommandItem
                     key={host.id}
                     value={host.id}
-                    disabled={!connected}
+                    disabled={!selectable}
                     aria-current={
                       host.id === selectedHost?.id ? "true" : undefined
                     }
                     onSelect={() => {
-                      if (!connected) return;
+                      if (!selectable) return;
                       onChange(host.id);
                       handleOpenChange(false);
                     }}
@@ -208,13 +222,9 @@ export function MachinePickerUI({
                     )}
                   >
                     <span className="flex min-w-0 flex-1 items-center gap-1.5">
-                      <MachineStatusDot connected={connected} />
+                      <MachineStatusDot tone={machineStatusTone(host)} />
                       <MachineLabel
                         host={host}
-                        machineProvider={findMachineProvider(
-                          host,
-                          machineProviders,
-                        )}
                         iconClassName="size-3"
                         nameClassName="text-xs"
                       />
@@ -224,9 +234,9 @@ export function MachinePickerUI({
                         </span>
                       ) : null}
                     </span>
-                    {formatHostUpdateStatus(host) !== null ? (
-                      <span className="shrink-0 text-2xs text-warning-foreground">
-                        {formatHostUpdateStatus(host)}
+                    {status !== null ? (
+                      <span className="text-2xs text-warning-foreground">
+                        {status}
                       </span>
                     ) : !connected && host.lastSeenAt !== null ? (
                       <span className="shrink-0 text-2xs text-muted-foreground">
@@ -260,17 +270,5 @@ export function MachinePickerUI({
         </Command>
       </PopoverContent>
     </Popover>
-  );
-}
-
-function findMachineProvider(
-  host: MachineLabelHost,
-  machineProviders: readonly MachineProviderPresentation[],
-): MachineProviderPresentation | null {
-  if (host.machineProviderId === null) return null;
-  return (
-    machineProviders.find(
-      (provider) => provider.id === host.machineProviderId,
-    ) ?? null
   );
 }
