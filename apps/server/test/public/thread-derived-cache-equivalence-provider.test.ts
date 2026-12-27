@@ -95,6 +95,9 @@ const VALUE_CAPABILITY_CHANGES: {
     permissionModes: ["accept-edits", "auto", "full"],
   }),
   reasoningLevels: () => ({ reasoningLevels: ["medium", "high"] }),
+  appliesReasoningLevelMidTurn: () => ({
+    appliesReasoningLevelMidTurn: true,
+  }),
 };
 
 function changedDeclaration(
