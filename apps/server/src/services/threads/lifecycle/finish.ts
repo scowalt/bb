@@ -272,6 +272,7 @@ async function runEffect(
 export function announceThreadStatusChange(
   deps: Pick<FinishDeps, "db" | "hub" | "providerRegistry">,
   thread: NonNullable<ReturnType<typeof getThread>>,
+  contextCompactionOnly: boolean,
 ): void {
   resetActiveThreadEventPruningState(thread.id);
   deps.hub.notifyThread(
@@ -279,7 +280,7 @@ export function announceThreadStatusChange(
     ["status-changed"],
     buildThreadStatusChangeMetadata(deps, thread),
   );
-  emitPluginThreadStatusEntered(thread);
+  emitPluginThreadStatusEntered(thread, contextCompactionOnly);
   if (thread.status === "error") {
     emitPluginTurnFailed(thread.id);
   }
@@ -292,7 +293,7 @@ export async function finishThreadLifecycle(
 ): Promise<void> {
   const thread = outcome.thread;
   if (outcome.statusChanged && thread !== null) {
-    announceThreadStatusChange(deps, thread);
+    announceThreadStatusChange(deps, thread, outcome.contextCompactionOnly);
   }
   for (const effect of outcome.effects) {
     if (options.skip?.has(effect.kind)) continue;
