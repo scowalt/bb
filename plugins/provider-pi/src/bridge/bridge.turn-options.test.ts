@@ -69,7 +69,8 @@ function providerThreadIdFor(threadId: string): string {
   const providerThreadId = (identity?.params as { providerThreadId?: unknown })
     .providerThreadId;
   expect(typeof providerThreadId).toBe("string");
-  if (typeof providerThreadId !== "string") throw new Error("missing provider thread identity");
+  if (typeof providerThreadId !== "string")
+    throw new Error("missing provider thread identity");
   return providerThreadId;
 }
 
@@ -178,7 +179,9 @@ it(
     const threadId = "thr_turn_options_model";
     const start = await harness.startThread(threadId, { options: MINI });
     const originalProviderThreadId = providerThreadIdFor(threadId);
-    expect(start.result).toMatchObject({ providerThreadId: originalProviderThreadId });
+    expect(start.result).toMatchObject({
+      providerThreadId: originalProviderThreadId,
+    });
 
     expect((await turnStart(1, threadId, "first", MINI)).error).toBeUndefined();
     let seen = await harness.waitForTurnBoundary(threadId, 0);
@@ -360,6 +363,82 @@ it(
     });
     expect(steer.result).toMatchObject({ threadId });
     expect(sessionReplacements(threadId)).toEqual([]);
+  },
+  TURN_OPTIONS_TEST_TIMEOUT_MS,
+);
+
+function steer(
+  id: number,
+  threadId: string,
+  options: BridgeJsonRpcObject,
+): Promise<BridgeJsonRpcOutputMessage> {
+  return harness.request(id, "turn/steer", {
+    threadId,
+    providerThreadId: providerThreadIdFor(threadId),
+    clientRequestId: `creq_abcdefghi${"23456789"[id % 8] ?? "2"}`,
+    expectedTurnId: "turn-1",
+    input: [{ type: "text", text: "steered", mentions: [] }],
+    options,
+  });
+}
+
+function commandsSentTo(logPath: string): string[] {
+  return readFileSync(logPath, "utf8").split("\n").filter(Boolean);
+}
+
+it(
+  "changes the running turn's reasoning level when a steer names another, before the message and without a rebuild",
+  async () => {
+    const threadId = "thr_turn_options_steer_level";
+    const commandLog = join(harness.workspaceDir, "commands.log");
+    vi.stubEnv("FAKE_PI_COMMAND_LOG", commandLog);
+    await harness.startThread(threadId, { options: MINI });
+    expect((await turnStart(1, threadId, "/hold", MINI)).error).toBeUndefined();
+    await harness.waitForDelta(threadId, (delta) => delta.kind === "turn.open");
+    writeFileSync(commandLog, "");
+
+    const low = { ...MINI, reasoningLevel: "low" };
+    expect((await steer(2, threadId, low)).result).toMatchObject({ threadId });
+    expect(commandsSentTo(commandLog).slice(0, 2)).toEqual([
+      "set_thinking_level",
+      "prompt",
+    ]);
+
+    writeFileSync(commandLog, "");
+    expect((await steer(3, threadId, low)).result).toMatchObject({ threadId });
+    expect(commandsSentTo(commandLog)).not.toContain("set_thinking_level");
+
+    const seen = await harness.waitForTurnBoundary(threadId, 0);
+    expect((await turnStart(4, threadId, "next", low)).error).toBeUndefined();
+    await harness.waitForTurnBoundary(threadId, seen);
+    expect(sessionReplacements(threadId)).toEqual([]);
+  },
+  TURN_OPTIONS_TEST_TIMEOUT_MS,
+);
+
+it(
+  "delivers a steer whose reasoning level pi refuses, and the next turn applies that level",
+  async () => {
+    const threadId = "thr_turn_options_steer_refused";
+    await harness.teardown();
+    vi.stubEnv("FAKE_PI_REJECT_THINKING_LEVEL", "low");
+    harness = await startFakePiBridge({
+      prefix: "bb-pi-turn-options-",
+      initialize: true,
+    });
+    await harness.startThread(threadId, { options: MINI });
+    expect((await turnStart(1, threadId, "/hold", MINI)).error).toBeUndefined();
+    await harness.waitForDelta(threadId, (delta) => delta.kind === "turn.open");
+
+    const low = { ...MINI, reasoningLevel: "low" };
+    expect((await steer(2, threadId, low)).result).toMatchObject({ threadId });
+    expect(sessionReplacements(threadId)).toEqual([]);
+    const seen = await harness.waitForTurnBoundary(threadId, 0);
+
+    vi.stubEnv("FAKE_PI_REJECT_THINKING_LEVEL", undefined);
+    expect((await turnStart(3, threadId, "next", low)).error).toBeUndefined();
+    await harness.waitForTurnBoundary(threadId, seen);
+    expect(sessionReplacements(threadId)).toHaveLength(1);
   },
   TURN_OPTIONS_TEST_TIMEOUT_MS,
 );
