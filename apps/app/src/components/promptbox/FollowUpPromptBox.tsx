@@ -943,7 +943,38 @@ function DefaultFollowUpComposer({
   onPointerDownCapture,
 }: DefaultFollowUpComposerProps) {
   const shellRef = useRef<HTMLDivElement>(null);
+  const anchorRef = useRef<HTMLDivElement>(null);
   const composerMaxHeight = useComposerPaneMaxHeight(shellRef);
+  useLayoutEffect(() => {
+    const shell = shellRef.current;
+    const anchor = anchorRef.current;
+    if (!shell || !anchor) return;
+    let frame: number | undefined;
+    if (shell.style.minHeight) {
+      frame = requestAnimationFrame(() => {
+        frame = requestAnimationFrame(() => {
+          shell.style.minHeight = "";
+          shell.style.alignContent = "";
+          anchor.style.minHeight = "";
+        });
+      });
+    }
+    let previous: { height: number; editor: number } | undefined;
+    const stop = observeSharedResize([shell, anchor], {
+      read: () => ({ height: shell.offsetHeight, editor: anchor.offsetHeight }),
+      write: (size) => {
+        if (size.height) previous = size;
+      },
+    });
+    return () => {
+      stop();
+      if (frame !== undefined) cancelAnimationFrame(frame);
+      if (!previous) return;
+      shell.style.minHeight = `${previous.height}px`;
+      shell.style.alignContent = "end";
+      anchor.style.minHeight = `${previous.editor}px`;
+    };
+  }, []);
   return (
     <>
       {showScrollToBottomButton ? (
@@ -971,7 +1002,7 @@ function DefaultFollowUpComposer({
           )}
           {pendingInteraction}
         </div>
-        <div data-follow-up-composer-anchor="">
+        <div ref={anchorRef} data-follow-up-composer-anchor="">
           <ComposerMaxHeightContext.Provider value={composerMaxHeight}>
             {composerElement}
           </ComposerMaxHeightContext.Provider>

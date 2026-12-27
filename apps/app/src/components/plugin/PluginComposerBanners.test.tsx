@@ -163,6 +163,59 @@ describe("ComposerBannersSlot", () => {
     },
   );
 
+  it.each([true, false])(
+    "holds space while a paused suggestion reloads (immediate input: %s)",
+    (typeImmediately) => {
+      vi.useFakeTimers();
+      try {
+        const draft = draftStore();
+        let ready = true;
+        vi.spyOn(
+          HTMLElement.prototype,
+          "getBoundingClientRect",
+        ).mockImplementation(
+          () => new DOMRect(0, 0, ready ? 520 : 0, ready ? 64 : 0),
+        );
+        setPluginSlotRegistrations(
+          "suggestions",
+          registrations([
+            {
+              id: "follow-up",
+              banners: [
+                {
+                  id: "suggest",
+                  chrome: "bare",
+                  component: () => <div>Suggestion</div>,
+                },
+              ],
+            },
+          ]),
+        );
+        const slot = (hidden: boolean) => (
+          <Activity mode={hidden ? "hidden" : "visible"}>
+            {inComposer(
+              <ComposerBannersSlot reserveOnInput={draft} />,
+              composerView("t1"),
+              draft,
+            )}
+          </Activity>
+        );
+        const view = render(slot(false));
+        const row = screen.getByText("Suggestion").parentElement;
+        view.rerender(slot(true));
+        ready = false;
+        view.rerender(slot(false));
+        expect(row?.style.minHeight).toBe("64px");
+        if (typeImmediately)
+          act(() => draft.setDraft({ ...draft.getCurrent(), text: "x" }));
+        act(() => vi.advanceTimersByTime(1000));
+        expect(row?.style.minHeight).toBe(typeImmediately ? "64px" : "");
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
   it("collapses only the crashing banner", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     vi.spyOn(console, "warn").mockImplementation(() => {});

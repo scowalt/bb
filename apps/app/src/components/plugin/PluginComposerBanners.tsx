@@ -15,6 +15,8 @@ import {
   useOptionalPluginComposerStaticView,
 } from "./plugin-composer-host";
 
+const BANNER_RECONNECT_GRACE_MS = 350;
+
 function FollowUpBannerRow({
   children,
   draft,
@@ -38,24 +40,44 @@ function FollowUpBannerRow({
       element.style.display = "";
       element.style.minHeight = "";
     };
+    const reserved = visible.current;
+    const hold = (height: number) => {
+      element.style.display = "grid";
+      element.style.minHeight = `${height}px`;
+    };
     if (empty) {
+      const reconnecting = reserved?.height && !element.style.minHeight;
       release();
-      visible.current = read();
-      return observeSharedResize(element, {
+      let timer: number | undefined;
+      if (reconnecting) {
+        hold(reserved.height);
+        visible.current = reserved;
+        timer = window.setTimeout(() => {
+          release();
+          visible.current = read();
+        }, BANNER_RECONNECT_GRACE_MS);
+      } else {
+        visible.current = read();
+      }
+      const stop = observeSharedResize(element, {
         read,
         write: (size) => {
-          visible.current = size;
+          if (!element.style.minHeight) visible.current = size;
         },
       });
+      return () => {
+        stop();
+        window.clearTimeout(timer);
+        element.style.display = "";
+        element.style.minHeight = "";
+      };
     }
-    const reserved = visible.current;
     if (!reserved?.height) return;
     if (!element.style.minHeight && read().height) {
       visible.current = null;
       return;
     }
-    element.style.display = "grid";
-    element.style.minHeight = `${reserved.height}px`;
+    hold(reserved.height);
     const unsubscribe = subscribeComposerSubmitted(scope, release);
     const stop = observeSharedResize(element, {
       read: () => element.getBoundingClientRect().width,
