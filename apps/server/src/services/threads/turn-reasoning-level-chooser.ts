@@ -1,4 +1,5 @@
 import {
+  getLastStoredTurnRequestEvent,
   getThread,
   listRunningThreads,
   setThreadExecutionOverride,
@@ -36,7 +37,7 @@ const RUNNING_TURN_ANSWER_MAX_AGE_MS = 3 * 60_000;
 
 interface RunningTurnAnswer {
   answeredAt: number;
-  askedAbout: { model: string; reasoningLevel: ReasoningLevel };
+  askedAbout: { model: string; requestSequence: number };
   level: TurnReasoningLevel;
 }
 
@@ -247,17 +248,20 @@ export function keepReasoningLevelNamedOnClear(
   });
 }
 
-function levelTheChooserStillHolds(
+function lastRequestTheChooserPicked(
   deps: Pick<AppDeps, "db">,
   threadId: string,
-): ReasoningLevel | null {
+): number | null {
   const pluginId =
     pluginExecutionChooserBridge()?.getTurnReasoningLevelChooser()?.pluginId;
-  const last = getLastExecutionOptions(deps, threadId);
+  const chosenBy = getLastExecutionOptions(
+    deps,
+    threadId,
+  )?.reasoningLevelChosenBy;
   return pluginId !== undefined &&
-    last?.reasoningLevelChosenBy === pluginId &&
+    chosenBy === pluginId &&
     !hasReasoningLevelOverride(deps, threadId)
-    ? last.reasoningLevel
+    ? (getLastStoredTurnRequestEvent(deps.db, threadId)?.sequence ?? null)
     : null;
 }
 
@@ -266,7 +270,7 @@ export function listTurnsTheChooserMayChange(deps: TurnChooserDeps): Thread[] {
     const thread = getThread(deps.db, id);
     return thread?.status === "active" &&
       deps.providerRegistry.appliesReasoningLevelMidTurn(thread.providerId) &&
-      levelTheChooserStillHolds(deps, id) !== null
+      lastRequestTheChooserPicked(deps, id) !== null
       ? [thread]
       : [];
   });
@@ -281,6 +285,8 @@ export async function askAboutRunningTurn(
   deps: TurnChooserDeps & Pick<AppDeps, "hub">,
   thread: Thread,
 ): Promise<void> {
+  const requestSequence = lastRequestTheChooserPicked(deps, thread.id);
+  if (requestSequence === null) return;
   const execution = await buildExecutionOptions(
     deps,
     {},
@@ -295,7 +301,7 @@ export async function askAboutRunningTurn(
     answeredAt: Date.now(),
     askedAbout: {
       model: execution.model,
-      reasoningLevel: execution.reasoningLevel,
+      requestSequence,
     },
     level,
   });
@@ -310,8 +316,8 @@ function answerForRunningTurn(
   return answer !== undefined &&
     Date.now() - answer.answeredAt <= RUNNING_TURN_ANSWER_MAX_AGE_MS &&
     answer.askedAbout.model === model &&
-    answer.askedAbout.reasoningLevel ===
-      levelTheChooserStillHolds(deps, threadId)
+    answer.askedAbout.requestSequence ===
+      lastRequestTheChooserPicked(deps, threadId)
     ? answer.level
     : null;
 }

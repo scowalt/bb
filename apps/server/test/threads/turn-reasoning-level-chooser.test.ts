@@ -646,6 +646,58 @@ describe("the turn reasoning level chooser", () => {
       });
     });
 
+    it("drops its answer once the thread has a newer request, even at the same level", async () => {
+      await withTestHarness(async (harness) => {
+        const thread = await seedFollowingTurn(harness, "newer-request");
+        chooserAnswering("low");
+        await runRunningTurnReasoningLevelSweep(harness.deps);
+        const completeTurn = () =>
+          moveThreadStatus(harness.deps, {
+            move: "run.succeeded",
+            threadId: thread.id,
+          });
+        completeTurn();
+        chooserAnswering("high");
+        await send(harness, thread.id);
+        moveThreadStatus(harness.deps, {
+          move: "run.started",
+          threadId: thread.id,
+        });
+
+        await send(harness, thread.id);
+
+        expect(recordedLevels(harness, thread.id).slice(-2)).toEqual([
+          "high",
+          "high",
+        ]);
+      });
+    });
+
+    it("drops an answer about a request that a message overtook while it was asked", async () => {
+      await withTestHarness(async (harness) => {
+        const thread = await seedFollowingTurn(harness, "overtaken");
+        let asked = false;
+        let answerLow = (): void => {};
+        installChooser(
+          () =>
+            new Promise((resolve) => {
+              asked = true;
+              answerLow = () =>
+                resolve({ reasoningLevel: "low", reason: "weekly pace" });
+            }),
+        );
+        const sweep = runRunningTurnReasoningLevelSweep(harness.deps);
+        await vi.waitFor(() => expect(asked).toBe(true));
+        await send(harness, thread.id);
+        answerLow();
+        await sweep;
+
+        await send(harness, thread.id);
+
+        expect(recordedLevels(harness, thread.id).at(-1)).toBe("high");
+      });
+    });
+
     it("drops an answer that has grown old", async () => {
       await withTestHarness(async (harness) => {
         const thread = await seedFollowingTurn(harness, "old");

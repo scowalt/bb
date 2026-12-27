@@ -1511,8 +1511,9 @@ that already exists. bb asks it when a message, or an edited message, is about
 to start a turn on an idle thread, including a queued message that became
 eligible and bb's own notices. If the provider declares
 `capabilities.appliesReasoningLevelMidTurn`, it also asks about once a minute
-during a turn whose level the chooser picked. The next message that joins the
-turn and names no level brings that answer along, and never waits for it.
+during a turn whose level the chooser picked. The next message on the thread brings
+that answer along if it joins the turn and names no level, and never waits for
+it. An answer about an earlier message is dropped.
 It also asks when it shows the level the next turn would use: the default
 execution options of a thread, and the level a fork copies. It does not ask for
 a thread's first message, a message that joins a running turn, a message that

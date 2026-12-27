@@ -2203,7 +2203,7 @@ export interface PluginProviders {
    * it). Core calls it before a message, or an edited message, starts a turn,
    * about once a minute during a turn whose level this chooser picked, if the
    * provider declares `capabilities.appliesReasoningLevelMidTurn` (the next
-   * message that joins the turn brings the latest answer along), and again
+   * message brings the answer along if it joins the turn and names no level), and again
    * when it shows the level the next turn would use. It does not call it for a
    * thread's first message, a message that joins a running turn, a retry, or
    * compaction. A returned level replaces the level of that

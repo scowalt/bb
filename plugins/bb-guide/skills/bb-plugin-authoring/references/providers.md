@@ -221,8 +221,8 @@ idle thread, including a queued message that became eligible and bb's own
 notices. If the provider declares
 `capabilities.appliesReasoningLevelMidTurn` (bb's Pi and Claude Code providers
 do), it also calls it about once a minute during a turn whose level you picked.
-The next message that joins the turn and names no level brings your latest answer
-along, and the rest of the turn runs at it (some Claude models on Pi keep the old
+The next message on the thread brings your answer along if it joins the turn and
+names no level, and the rest of the turn runs at it (some Claude models on Pi keep the old
 level until their next turn). It also calls it to show the level the next turn
 would use (a thread's default execution options, and the level a fork copies),
 so a chooser must not treat every call as a turn. It does not call it for a
