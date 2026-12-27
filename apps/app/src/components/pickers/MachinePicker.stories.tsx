@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { MachinePickerUI } from "./MachinePicker";
 import { StoryCard, StoryRow } from "../../../.ladle/story-card";
 import { HOST_IDS, makeHost } from "../../../.ladle/story-fixtures";
@@ -15,20 +16,30 @@ const hosts = [
   makeHost({ id: "host_dev_vm", name: "Development VM" }),
 ];
 
-const noop = () => {};
+function MachineMenu({ count }: { count: number }) {
+  const [selected, setSelected] = useState<string>(HOST_IDS.local);
+  return (
+    <MachinePickerUI
+      hosts={hosts.slice(0, count)}
+      localDaemonHostId={HOST_IDS.local}
+      selectedHostId={selected}
+      onChange={setSelected}
+      muted
+    />
+  );
+}
 
 export function Overview() {
   return (
     <StoryCard>
-      <StoryRow label="machine" hint="six available machines">
-        <MachinePickerUI
-          hosts={hosts}
-          localDaemonHostId={HOST_IDS.local}
-          primaryHostId={HOST_IDS.local}
-          selectedHostId={HOST_IDS.local}
-          onChange={noop}
-          modal={false}
-        />
+      <StoryRow label="two machines">
+        <MachineMenu count={2} />
+      </StoryRow>
+      <StoryRow label="three machines" hint="search by machine name or ID">
+        <MachineMenu count={3} />
+      </StoryRow>
+      <StoryRow label="six machines">
+        <MachineMenu count={hosts.length} />
       </StoryRow>
     </StoryCard>
   );
