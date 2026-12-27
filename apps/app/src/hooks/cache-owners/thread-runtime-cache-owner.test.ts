@@ -680,6 +680,13 @@ describe("thread runtime cache owner", () => {
       threadQueuedMessagesQueryKey("thread-1"),
       previousQueue,
     );
+    const listKey = threadListQueryKey({
+      archived: false,
+      projectId: undefined,
+    });
+    queryClient.setQueryData(listKey, [
+      { ...previousThread, queuedWork: "none" },
+    ]);
     queryClient.setQueryData(threadQueryKey("thread-1"), previousThread);
     queryClient.setQueryData(
       threadTimelineQueryKey("thread-1"),
@@ -727,6 +734,9 @@ describe("thread runtime cache owner", () => {
     expect(queryClient.getQueryData(threadQueryKey("thread-1"))).toEqual(
       previousThread,
     );
+    expect(queryClient.getQueryData(listKey)).toMatchObject([
+      { queuedWork: "waiting" },
+    ]);
   });
 
   it("does not duplicate a queued-row steer or overwrite newer thread state after realtime wins", async () => {
@@ -920,6 +930,20 @@ describe("thread runtime cache owner", () => {
       defaultOptions: { queries: { gcTime: Infinity, retry: false } },
       showMutationErrorToasts: false,
     });
+    const thread = makeThreadListEntryFixture({
+      id: "thread-1",
+      projectId: "project-1",
+      updatedAt: 1,
+    });
+    const listKey = threadListQueryKey({
+      archived: false,
+      projectId: undefined,
+    });
+    queryClient.setQueryData(listKey, [thread]);
+    queryClient.setQueryData(
+      sidebarNavigationQueryKey(),
+      makeSidebarNavigation([thread]),
+    );
     queryClient.setQueryData(threadQueryKey("thread-1"), {
       id: "thread-1",
       status: "idle",
@@ -942,6 +966,16 @@ describe("thread runtime cache owner", () => {
     });
     expect(transaction.kind).toBe("accepted-turn");
 
+    const sidebar = new QueryObserver<SidebarBootstrapResponse>(queryClient, {
+      queryKey: sidebarNavigationQueryKey(),
+      enabled: false,
+    });
+    const idleQueueStates = new Set<ThreadListEntry["queuedWork"]>();
+    const unsubscribe = sidebar.subscribe(({ data }) => {
+      const row = data?.projects[0]?.threads[0];
+      if (row?.runtime.displayStatus === "idle")
+        idleQueueStates.add(row.queuedWork);
+    });
     applySendThreadMessageSuccess({
       queryClient,
       realtimeConnected: true,
@@ -956,6 +990,11 @@ describe("thread runtime cache owner", () => {
       },
       transaction,
     });
+    unsubscribe();
+    expect([...idleQueueStates]).toEqual(["waiting"]);
+    expect(queryClient.getQueryData(listKey)).toMatchObject([
+      { status: "idle", queuedWork: "waiting" },
+    ]);
     await Promise.resolve();
 
     expect(
@@ -1021,11 +1060,18 @@ describe("thread runtime cache owner", () => {
     const realtimeThread = {
       ...previousThread,
       status: "starting",
-      updatedAt: 5,
+      updatedAt: 6,
       runtime: {
         displayStatus: "provisioning",
       },
     };
+    const listKey = threadListQueryKey({
+      archived: false,
+      projectId: undefined,
+    });
+    queryClient.setQueryData(listKey, [
+      { ...realtimeThread, queuedWork: "none" },
+    ]);
     queryClient.setQueryData(threadQueuedMessagesQueryKey("thread-1"), [
       authoritativeQueuedMessage,
     ]);
@@ -1042,7 +1088,11 @@ describe("thread runtime cache owner", () => {
       result: {
         ok: true,
         delivery: "queued",
-        queuedMessage: authoritativeQueuedMessage,
+        queuedMessage: {
+          ...authoritativeQueuedMessage,
+          waitingOn: { kind: "thread-busy" },
+          updatedAt: 4,
+        },
       },
       transaction,
     });
@@ -1050,6 +1100,9 @@ describe("thread runtime cache owner", () => {
     expect(
       queryClient.getQueryData(threadQueuedMessagesQueryKey("thread-1")),
     ).toEqual([authoritativeQueuedMessage]);
+    expect(queryClient.getQueryData(listKey)).toMatchObject([
+      { queuedWork: "none" },
+    ]);
     expect(queryClient.getQueryData(threadQueryKey("thread-1"))).toEqual(
       realtimeThread,
     );
