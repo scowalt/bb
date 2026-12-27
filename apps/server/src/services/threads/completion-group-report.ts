@@ -7,6 +7,7 @@ import {
   hasStoredManualStopInterruptionAfterSequence,
   hasThreadStartTurnRequest,
   hasTurnBoundActivePendingInteractionForThread,
+  isStoredTurnContextCompactionOnly,
   listActiveBackgroundTaskCountsByThreadIds,
   listCompletionGroupMembers,
   listNonDeletedChildThreads,
@@ -99,13 +100,36 @@ export function inspectCompletionGroup(
   );
 }
 
+function lastFinishedTurn(
+  db: DbConnection,
+  args: { threadId: string; afterSequence: number },
+) {
+  const { threadId, afterSequence } = args;
+  const latest = findLastCompletedRootStoredTurn(db, { threadId });
+  let turn = latest;
+  while (turn && turn.completedSequence > afterSequence) {
+    if (
+      !isStoredTurnContextCompactionOnly(db, { threadId, turnId: turn.turnId })
+    )
+      return turn;
+    turn = findLastCompletedRootStoredTurn(db, {
+      threadId,
+      beforeSequence: turn.startedSequence,
+    });
+  }
+  return latest && latest.completedSequence > afterSequence ? latest : null;
+}
+
 function lastOutcome(
   db: DbConnection,
   member: Exclude<Member, { kind: "unavailable" }>,
 ) {
   const threadId = member.thread.id;
-  const turn = findLastCompletedRootStoredTurn(db, { threadId });
-  if (!turn || turn.completedSequence <= member.afterSequence) return null;
+  const turn = lastFinishedTurn(db, {
+    threadId,
+    afterSequence: member.afterSequence,
+  });
+  if (!turn) return null;
   const row = listStoredTurnCompletedRowsByTurnIds(db, {
     threadId,
     turnIds: [turn.turnId],
