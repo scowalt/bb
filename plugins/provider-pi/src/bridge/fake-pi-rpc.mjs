@@ -762,6 +762,10 @@ async function handle(command) {
       return;
     }
     case "set_thinking_level":
+      if (process.env.FAKE_PI_REJECT_THINKING_LEVEL === command.level) {
+        respondError(id, "set_thinking_level", "no such level");
+        return;
+      }
       thinkingLevel = command.level;
       respond(id, "set_thinking_level");
       return;

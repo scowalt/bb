@@ -86,6 +86,10 @@ import {
   orphanedPluginWaitSweep,
   type QueueWaitPluginDirectory,
 } from "../threads/queued-message-dispatch.js";
+import {
+  askAboutRunningTurn,
+  listTurnsTheChooserMayChange,
+} from "../threads/turn-reasoning-level-chooser.js";
 import { deliverLegacyDeferredThreadMessages } from "../threads/legacy-deferred-messages.js";
 import {
   releaseOrphanedQueuedMessageDispatchClaims,
@@ -419,6 +423,24 @@ function threadProvisioningSweep(
   });
 }
 
+function runningTurnReasoningLevelSweep(
+  deps: LoggedPendingInteractionWorkSessionDeps,
+): ItemSweep {
+  return defineItemSweep({
+    name: "running-turn-reasoning-level",
+    concurrency: 4,
+    list: () => listTurnsTheChooserMayChange(deps),
+    key: (thread) => thread.id,
+    process: (thread) => askAboutRunningTurn(deps, thread),
+  });
+}
+
+export async function runRunningTurnReasoningLevelSweep(
+  deps: LoggedPendingInteractionWorkSessionDeps,
+): Promise<void> {
+  await runningTurnReasoningLevelSweep(deps).run(deps, Date.now());
+}
+
 function archivedThreadTeardownSweep(
   deps: LoggedPendingInteractionWorkSessionDeps,
   now: number,
@@ -656,6 +678,13 @@ export const PERIODIC_SWEEP_JOBS: readonly PeriodicSweepJob[] = [
     name: "environment-provider-lifecycle",
     background: false,
     sweep: (deps) => providerLifecycleSweep(deps, { background: true }),
+  },
+  {
+    cadenceMs: 60_000,
+    category: "scheduler",
+    name: "running-turn-reasoning-level",
+    background: true,
+    sweep: runningTurnReasoningLevelSweep,
   },
   {
     cadenceMs: 0,

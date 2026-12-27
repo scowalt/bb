@@ -26,6 +26,7 @@ export interface ProviderServerCapabilities {
   reasoningLevels: readonly ReasoningLevel[];
   fork: ProviderFork;
   supportsManualCompaction: boolean;
+  appliesReasoningLevelMidTurn?: boolean;
 }
 
 export interface ProviderInstallRank {
@@ -90,6 +91,7 @@ export interface ProviderRegistryService {
   supportsFork(providerId: string): boolean;
   supportsSessionRewind(providerId: string): boolean;
   supportsManualCompaction(providerId: string): boolean;
+  appliesReasoningLevelMidTurn(providerId: string): boolean;
   getExtensionKindSchemas(
     kind: ExtensionKind,
   ): PluginProviderExtensionKindDeclaration | null;
@@ -334,6 +336,13 @@ export function createProviderRegistryService(
       return (
         getRegistration(providerId)?.serverCapabilities
           .supportsManualCompaction ?? false
+      );
+    },
+
+    appliesReasoningLevelMidTurn(providerId) {
+      return (
+        getRegistration(providerId)?.serverCapabilities
+          .appliesReasoningLevelMidTurn ?? false
       );
     },
 
