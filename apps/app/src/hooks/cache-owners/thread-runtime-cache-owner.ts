@@ -239,6 +239,7 @@ interface OptimisticTurnRequestKindArgs {
 interface SendThreadMessageAcceptedTurnTransaction {
   kind: "accepted-turn";
   optimisticCreatedAt: number;
+  optimisticQueueDataUpdateCount: number;
   optimisticRowId: string;
   prediction: ThreadEntityPrediction;
 }
@@ -872,10 +873,12 @@ export async function beginSendThreadMessageTransaction({
   const previousThread = queryClient.getQueryData<ThreadResponse>(
     threadQueryKey(request.id),
   );
-  if (requestWillOptimisticallyQueue(request, previousThread)) {
-    await cancelOptimisticQueries(queryClient, {
-      queryKey: threadQueuedMessagesQueryKey(request.id),
-    });
+  const queueKey = threadQueuedMessagesQueryKey(request.id);
+  const willQueue = requestWillOptimisticallyQueue(request, previousThread);
+  if (willQueue || request.mode === "queue-if-active") {
+    await cancelOptimisticQueries(queryClient, { queryKey: queueKey });
+  }
+  if (willQueue) {
     const transaction = insertOptimisticQueuedMessage({
       queryClient,
       request,
@@ -907,6 +910,8 @@ export async function beginSendThreadMessageTransaction({
   return {
     kind: "accepted-turn",
     optimisticCreatedAt,
+    optimisticQueueDataUpdateCount:
+      queryClient.getQueryState(queueKey)?.dataUpdateCount ?? 0,
     optimisticRowId: optimisticRow.id,
     prediction,
   };
@@ -953,9 +958,15 @@ export function applySendThreadMessageSuccess({
             transaction.optimisticRowId,
           )
         : false;
+    const optimisticQueueUnchanged =
+      transaction?.kind === "accepted-turn" &&
+      (queryClient.getQueryState(threadQueuedMessagesQueryKey(request.id))
+        ?.dataUpdateCount ?? 0) === transaction.optimisticQueueDataUpdateCount;
     reconcileAuthoritativeQueuedMessage({
       insertWhenMissing:
-        transaction === undefined || optimisticTimelineRowRemoved,
+        transaction === undefined ||
+        optimisticTimelineRowRemoved ||
+        optimisticQueueUnchanged,
       optimisticQueuedMessageId:
         transaction?.kind === "queued-message"
           ? transaction.optimisticQueuedMessageId
