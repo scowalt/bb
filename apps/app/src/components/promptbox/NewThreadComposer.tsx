@@ -79,7 +79,10 @@ import {
   NewThreadPromptBox,
   type NewThreadPromptBoxProps,
 } from "@/components/promptbox/NewThreadPromptBox";
-import { buildProviderPromptActionProps } from "@bb/client-core";
+import {
+  buildProviderPromptActionProps,
+  PROJECT_CHECKOUT_ENVIRONMENT_PROVIDER_ID,
+} from "@bb/client-core";
 import type { PromptMentionLinkResolver } from "@bb/client-core";
 import {
   type ComposerDraftStore,
@@ -1441,6 +1444,11 @@ export function NewThreadComposer({
   const providerMachine = providerSelection?.machine ?? null;
   const providerHostId =
     providerMachine?.type === "existing" ? providerMachine.hostId : null;
+  const pickerHostId =
+    effectiveEnvironmentValue === REUSE_VALUE_WITHOUT_ENVIRONMENT &&
+    selectionScope === "new-thread"
+      ? storedMachineId || null
+      : providerHostId;
   const missingCheckoutHost =
     providerHostId !== null &&
     currentProject !== undefined &&
@@ -1470,11 +1478,19 @@ export function NewThreadComposer({
   );
   const handleSelectHost = useCallback(
     (hostId: string) => {
-      const provider = resolveHostEnvironmentProvider({
-        currentProvider: selectedEnvironmentProvider ?? null,
-        providers: environmentProvidersByHostId.get(hostId) ?? [],
-      });
-      if (provider === null) return;
+      const providers = environmentProvidersByHostId.get(hostId) ?? [];
+      const provider =
+        resolveHostEnvironmentProvider({
+          currentProvider: selectedEnvironmentProvider ?? null,
+          providers: providers.filter(
+            (candidate) => candidate.requires.projectless === isProjectless,
+          ),
+        }) ??
+        environmentProviders?.find(
+          (candidate) =>
+            candidate.id === PROJECT_CHECKOUT_ENVIRONMENT_PROVIDER_ID,
+        );
+      if (provider === undefined) return;
       changeEnvironment(encodeProviderValue(provider.id), {
         type: "existing",
         hostId,
@@ -1482,7 +1498,9 @@ export function NewThreadComposer({
     },
     [
       changeEnvironment,
+      environmentProviders,
       environmentProvidersByHostId,
+      isProjectless,
       selectedEnvironmentProvider,
     ],
   );
@@ -2297,7 +2315,7 @@ export function NewThreadComposer({
               isLoading: environmentProviders === undefined,
               providers: environmentProviders ?? [],
               providersByHostId: environmentProvidersByHostId,
-              selectedProviderHostId: providerHostId,
+              selectedProviderHostId: pickerHostId,
               inputsControlProviderIds,
               onSelectProvider: handleSelectProvider,
               onSelectHost: handleSelectHost,
@@ -2328,6 +2346,7 @@ export function NewThreadComposer({
               ),
             environmentProviderInputsSlot:
               missingCheckoutHost?.status === "connected" &&
+              missingCheckoutHost.lifecycle.phase === "active" &&
               options.onRequestMachineSetup ? (
                 <Button
                   type="button"
@@ -2552,7 +2571,7 @@ export function NewThreadComposer({
       missingCheckoutHost,
       machineProviderInputs.control,
       inputsControlProviderIds,
-      providerHostId,
+      pickerHostId,
       textEffects,
       serviceTierOptions,
       pickerSessionOptionSections,
