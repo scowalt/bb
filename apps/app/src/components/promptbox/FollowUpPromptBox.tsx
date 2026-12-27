@@ -9,6 +9,7 @@ import type { FollowUpSubmitMode, PromptDraftState } from "@bb/client-core";
 import {
   memo,
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -67,6 +68,7 @@ import { useIsCompactViewport } from "@bb/shared-ui/hooks/use-compact-viewport";
 import { usePointerCoarse } from "@bb/shared-ui/hooks/use-pointer-coarse";
 import { COARSE_POINTER_INLINE_ICON_ACTION_CLASS } from "@bb/shared-ui/coarse-pointer-sizing";
 import { cn } from "@bb/shared-ui/lib/utils";
+import { ThreadVisitContext } from "@/views/thread-detail/PaneContext";
 import { ThreadTimelineScrollToBottomButton } from "@/views/thread-detail/ThreadTimelineScrollToBottomButton";
 import { formatModelLabel } from "@/hooks/thread-creation-options/selection-state";
 import { ThreadContextWindowIndicator } from "@/components/thread/timeline";
@@ -91,6 +93,7 @@ function PromptBoxWithScrollAnchor({
   ...promptBoxProps
 }: PromptBoxWithScrollAnchorProps) {
   const bottomAnchor = useBottomAnchoredScroll();
+  const visit = useContext(ThreadVisitContext);
   const handleSubmit = (extras?: ComposerSubmitExtras) => {
     const submitted = onSubmit(extras);
     if (scrollToBottomOnSubmit) {
@@ -117,6 +120,7 @@ function PromptBoxWithScrollAnchor({
         };
   return (
     <ComposerBox
+      key={visit}
       {...promptBoxProps}
       onSubmit={handleSubmit}
       submission={anchoredSubmission}
@@ -896,8 +900,10 @@ function FollowUpPromptBoxWithComposer({
         <DefaultFollowUpComposer
           active={composer.threadRuntimeDisplayStatus === "active"}
           composerElement={composerElement}
-          hasPluginComposerScope={
+          bannerDraft={
             composerScope !== null && !suppressPluginComposerCustomizations
+              ? composer.draft
+              : null
           }
           isPrimaryComposer={isPrimaryComposer}
           pendingInteraction={pendingInteraction}
@@ -915,7 +921,7 @@ function FollowUpPromptBoxWithComposer({
 interface DefaultFollowUpComposerProps {
   active: boolean;
   composerElement: ReactNode;
-  hasPluginComposerScope: boolean;
+  bannerDraft: ComposerDraftSource | null;
   isPrimaryComposer: boolean;
   pendingInteraction?: ReactNode;
   showScrollToBottomButton: boolean;
@@ -928,7 +934,7 @@ interface DefaultFollowUpComposerProps {
 function DefaultFollowUpComposer({
   active,
   composerElement,
-  hasPluginComposerScope,
+  bannerDraft,
   isPrimaryComposer,
   pendingInteraction = null,
   showScrollToBottomButton,
@@ -938,7 +944,38 @@ function DefaultFollowUpComposer({
   onPointerDownCapture,
 }: DefaultFollowUpComposerProps) {
   const shellRef = useRef<HTMLDivElement>(null);
+  const anchorRef = useRef<HTMLDivElement>(null);
   const composerMaxHeight = useComposerPaneMaxHeight(shellRef);
+  useLayoutEffect(() => {
+    const shell = shellRef.current;
+    const anchor = anchorRef.current;
+    if (!shell || !anchor) return;
+    let frame: number | undefined;
+    if (shell.style.minHeight) {
+      frame = requestAnimationFrame(() => {
+        frame = requestAnimationFrame(() => {
+          shell.style.minHeight = "";
+          shell.style.alignContent = "";
+          anchor.style.minHeight = "";
+        });
+      });
+    }
+    let previous: { height: number; editor: number } | undefined;
+    const stop = observeSharedResize([shell, anchor], {
+      read: () => ({ height: shell.offsetHeight, editor: anchor.offsetHeight }),
+      write: (size) => {
+        if (size.height) previous = size;
+      },
+    });
+    return () => {
+      stop();
+      if (frame !== undefined) cancelAnimationFrame(frame);
+      if (!previous) return;
+      shell.style.minHeight = `${previous.height}px`;
+      shell.style.alignContent = "end";
+      anchor.style.minHeight = `${previous.editor}px`;
+    };
+  }, []);
   return (
     <>
       {showScrollToBottomButton ? (
@@ -957,14 +994,16 @@ function DefaultFollowUpComposer({
           className={`grid gap-2 ${PROMPT_STACK_TRACK_CLASS}`}
         >
           {leadingBanner}
-          {hasPluginComposerScope ? (
-            <ComposerBannersSlot>{stack}</ComposerBannersSlot>
+          {bannerDraft ? (
+            <ComposerBannersSlot reserveOnInput={bannerDraft}>
+              {stack}
+            </ComposerBannersSlot>
           ) : (
             stack
           )}
           {pendingInteraction}
         </div>
-        <div data-follow-up-composer-anchor="">
+        <div ref={anchorRef} data-follow-up-composer-anchor="">
           <ComposerMaxHeightContext.Provider value={composerMaxHeight}>
             {composerElement}
           </ComposerMaxHeightContext.Provider>

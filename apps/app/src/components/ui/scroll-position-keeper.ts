@@ -377,6 +377,9 @@ export class ScrollPositionKeeper {
       window.removeEventListener(WINDOW_FIND_OPEN_EVENT, onWindowFindOpen);
       window.removeEventListener("focus", onWindowFocus);
       this.windowFindOpen = false;
+      this.userScrolled = false;
+      this.gestureScrolled = false;
+      this.inputUntil = Number.NEGATIVE_INFINITY;
       this.touching = false;
       this.pointerDown = false;
       if (this.settleTimeout !== null) window.clearTimeout(this.settleTimeout);

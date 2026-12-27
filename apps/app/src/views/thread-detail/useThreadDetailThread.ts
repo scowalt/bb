@@ -7,10 +7,7 @@ import { useMarkThreadRead } from "@/hooks/mutations/thread-state-mutations";
 import { useThreadReadTracking } from "@/hooks/useThreadReadTracking";
 import { useThreadUnreadDividerState } from "./useThreadUnreadDividerState";
 
-export function useThreadDetailThread(
-  threadId: string,
-  trackRead: boolean,
-) {
+export function useThreadDetailThread(threadId: string, trackRead: boolean) {
   const threadDetailBootstrapQuery = useThreadDetailBootstrap(threadId);
   const hasThreadDetailBootstrapSettled =
     threadDetailBootstrapQuery.isSuccess || threadDetailBootstrapQuery.isError;
@@ -19,7 +16,7 @@ export function useThreadDetailThread(
     refetchOnMount: didThreadDetailBootstrapRefreshAfterMount(
       threadDetailBootstrapQuery,
     )
-      ? false
+      ? true
       : "always",
   });
   const thread = threadQuery.data;
