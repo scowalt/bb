@@ -592,6 +592,36 @@ describe("the turn reasoning level chooser", () => {
       },
     );
 
+    it("keeps a level set on the thread while a person's message waits for its answer", async () => {
+      await withTestHarness(async (harness) => {
+        const { thread } = seedRunningTurn(harness, "set-meanwhile");
+        setDisabledProviderIds(
+          harness.db,
+          harness.deps.providerRegistry
+            .list()
+            .map((registration) => registration.info.id)
+            .filter((providerId) => providerId !== "codex"),
+        );
+        installChooser(() => {
+          setThreadExecutionOverride(harness.db, {
+            threadId: thread.id,
+            reasoningLevelOverride: "high",
+          });
+          return { reasoningLevel: "low", reason: "weekly pace" };
+        });
+
+        await expect(send(harness, thread.id)).resolves.toMatchObject({
+          delivery: "sent",
+        });
+
+        expect(recordedLevels(harness, thread.id)).toEqual(["medium", "high"]);
+        expect(
+          getThreadExecutionOverride(harness.db, thread.id)
+            ?.reasoningLevelOverride,
+        ).toBe("high");
+      });
+    });
+
     it("sends two messages that wait for its answer together, each at its level", async () => {
       await withTestHarness(async (harness) => {
         const { thread } = seedRunningTurn(harness, "two-messages");

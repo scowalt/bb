@@ -71,7 +71,7 @@ function readThreadLevel(
   };
 }
 
-export function levelWasNamedWhileAsking(
+function levelWasNamedWhileAsking(
   deps: ThreadLevelDeps,
   threadId: string,
   { readBeforeAsking }: TurnReasoningLevel,
@@ -86,6 +86,18 @@ export function levelWasNamedWhileAsking(
       getLastExecutionOptions(deps, threadId)?.reasoningLevelChosenBy ===
         undefined)
   );
+}
+
+export class LevelNamedWhileAskingError extends Error {}
+
+export function requireNoLevelNamedWhileAsking(
+  deps: ThreadLevelDeps,
+  threadId: string,
+  level: TurnReasoningLevel,
+): void {
+  if (levelWasNamedWhileAsking(deps, threadId, level)) {
+    throw new LevelNamedWhileAskingError();
+  }
 }
 
 function hasReasoningLevelOverride(

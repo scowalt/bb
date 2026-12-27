@@ -37,6 +37,7 @@ import {
 } from "./thread-events.js";
 import { recoverThreadModelOverride } from "./thread-execution-override.js";
 import {
+  requireNoLevelNamedWhileAsking,
   withTurnReasoningLevel,
   type TurnReasoningLevel,
 } from "./turn-reasoning-level-chooser.js";
@@ -625,6 +626,9 @@ async function sendThreadMessageWithoutContextClear(
       ? getActiveTurnId(deps, thread.id)
       : null;
 
+  if (args.turnLevel !== undefined) {
+    requireNoLevelNamedWhileAsking(deps, thread.id, args.turnLevel);
+  }
   if (initiator === "user") {
     await recoverThreadModelOverride(deps, {
       model: payload.model,

@@ -74,11 +74,12 @@ import {
 } from "./server-placed-thread.js";
 import { buildExecutionOptions } from "./thread-commands.js";
 import {
-  levelWasNamedWhileAsking,
+  LevelNamedWhileAskingError,
   logTurnReasoningLevelChange,
   queuedExecutionInputSources,
   reasoningLevelForAttempt,
   reasoningLevelForEditedMessage,
+  requireNoLevelNamedWhileAsking,
   withTurnReasoningLevel,
   type TurnReasoningLevel,
 } from "./turn-reasoning-level-chooser.js";
@@ -837,9 +838,7 @@ async function runDispatchAttempt(
     ) {
       throw new DispatchThreadChangedError();
     }
-    if (levelWasNamedWhileAsking({ db: tx }, thread.id, turnLevel)) {
-      throw new LevelNamedWhileAskingError();
-    }
+    requireNoLevelNamedWhileAsking({ db: tx }, thread.id, turnLevel);
     if (claimed !== null) {
       consumeClaimedRows(claimed, thread.id, respectManualStopPause)({ tx });
     }
@@ -970,8 +969,6 @@ async function runDispatchAttempt(
 }
 
 class DispatchThreadChangedError extends Error {}
-
-class LevelNamedWhileAskingError extends Error {}
 
 function futureSendAt(
   sendAt: number | undefined,
