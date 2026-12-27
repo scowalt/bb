@@ -234,6 +234,8 @@ export function buildPluginProviderRegistration(args: {
     reasoningLevels: [...capabilities.reasoningLevels],
     fork: capabilities.fork,
     supportsManualCompaction: capabilities.supportsManualCompaction,
+    appliesReasoningLevelMidTurn:
+      capabilities.appliesReasoningLevelMidTurn ?? false,
   };
 
   return {

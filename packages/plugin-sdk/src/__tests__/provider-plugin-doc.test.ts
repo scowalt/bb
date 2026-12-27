@@ -56,6 +56,7 @@ const REGISTRATION_FIELDS = {
   fork: "capabilities.fork",
   supportsNativeUserQuestion: "capabilities.supportsNativeUserQuestion",
   supportsManualCompaction: "capabilities.supportsManualCompaction",
+  appliesReasoningLevelMidTurn: "capabilities.appliesReasoningLevelMidTurn",
   supportsThreadArchive: "capabilities.supportsThreadArchive",
   supportsThreadRename: "capabilities.supportsThreadRename",
   supportsServiceTier: "capabilities.supportsServiceTier",
