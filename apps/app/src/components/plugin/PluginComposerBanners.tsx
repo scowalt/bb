@@ -48,14 +48,17 @@ function FollowUpBannerRow({
     if (empty) {
       const reconnecting = reserved?.height && !element.style.minHeight;
       release();
+      let frame: number | undefined;
       let timer: number | undefined;
       if (reconnecting) {
         hold(reserved.height);
         visible.current = reserved;
-        timer = window.setTimeout(() => {
-          release();
-          visible.current = read();
-        }, BANNER_RECONNECT_GRACE_MS);
+        frame = requestAnimationFrame(() => {
+          timer = window.setTimeout(() => {
+            release();
+            visible.current = read();
+          }, BANNER_RECONNECT_GRACE_MS);
+        });
       } else {
         visible.current = read();
       }
@@ -67,6 +70,7 @@ function FollowUpBannerRow({
       });
       return () => {
         stop();
+        if (frame !== undefined) cancelAnimationFrame(frame);
         window.clearTimeout(timer);
         element.style.display = "";
         element.style.minHeight = "";

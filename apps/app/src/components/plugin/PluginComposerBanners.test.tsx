@@ -169,6 +169,14 @@ describe("ComposerBannersSlot", () => {
       vi.useFakeTimers();
       try {
         const draft = draftStore();
+        let paint: FrameRequestCallback | undefined;
+        vi.stubGlobal(
+          "requestAnimationFrame",
+          (callback: FrameRequestCallback) => {
+            paint = callback;
+            return 1;
+          },
+        );
         let ready = true;
         vi.spyOn(
           HTMLElement.prototype,
@@ -205,7 +213,9 @@ describe("ComposerBannersSlot", () => {
         view.rerender(slot(true));
         ready = false;
         view.rerender(slot(false));
+        act(() => vi.advanceTimersByTime(800));
         expect(row?.style.minHeight).toBe("64px");
+        act(() => paint?.(performance.now()));
         if (typeImmediately)
           act(() => draft.setDraft({ ...draft.getCurrent(), text: "x" }));
         act(() => vi.advanceTimersByTime(1000));
