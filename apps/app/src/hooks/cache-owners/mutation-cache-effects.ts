@@ -32,7 +32,6 @@ import {
   getThreadListInvalidationQueryKeys,
   getThreadPendingInteractionInvalidationQueryKeys,
   getThreadPromptHistoryInvalidationQueryKeys,
-  getThreadQueueContentInvalidationQueryKeys,
   getThreadTimelineInvalidationQueryKeys,
 } from "./cache-invalidation-groups";
 import { forgetThreadOpenCache } from "./thread-open-cache-owner";
@@ -157,21 +156,22 @@ export function invalidateThreadDeleteQueries({
 export function invalidateThreadQueueQueries({
   queryClient,
   threadId,
-}: ThreadArg): void {
+}: ThreadArg): Promise<void> {
   invalidateQueryKeys({
     queryClient,
     queryKeys: [
       ...getThreadDetailInvalidationQueryKeys({ threadId }),
-      ...getThreadQueueContentInvalidationQueryKeys({ threadId }),
+      ...getThreadPromptHistoryInvalidationQueryKeys({ threadId }),
     ],
   });
+  return invalidateThreadQueuedMessageListQuery({ queryClient, threadId });
 }
 
 export function invalidateThreadQueuedMessageSendQueries({
   queryClient,
   threadId,
 }: ThreadArg): void {
-  invalidateThreadQueueQueries({ queryClient, threadId });
+  void invalidateThreadQueueQueries({ queryClient, threadId });
   invalidateQueryKeys({
     queryClient,
     queryKeys: [
@@ -215,9 +215,10 @@ export function invalidateThreadAcceptedMessageQueriesWithoutRealtime({
 export function invalidateThreadQueuedMessageListQuery({
   queryClient,
   threadId,
-}: ThreadArg): void {
-  void queryClient.invalidateQueries({
+}: ThreadArg): Promise<void> {
+  return queryClient.invalidateQueries({
     queryKey: threadQueuedMessagesQueryKey(threadId),
+    exact: true,
   });
 }
 
