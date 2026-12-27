@@ -227,7 +227,10 @@ export function BottomAnchoredScrollBody({
     }, scrollAnchorCaptureThrottleMs - elapsed);
   }, [scrollAnchorCaptureThrottleMs, scrollAnchorThreadId, writeScrollAnchor]);
 
+  const restoredThread = useRef<string | undefined>(undefined);
   useLayoutEffect(() => {
+    if (restoredThread.current === scrollAnchorThreadId) return;
+    restoredThread.current = scrollAnchorThreadId;
     if (initialRestore !== null) {
       positionKeeper.restore({
         rowId: initialRestore.key,
@@ -235,7 +238,7 @@ export function BottomAnchoredScrollBody({
         atBottom: false,
       });
     }
-  }, [initialRestore, positionKeeper]);
+  }, [initialRestore, positionKeeper, scrollAnchorThreadId]);
 
   useLayoutEffect(() => {
     const scrollArea = scrollAreaRef.current;

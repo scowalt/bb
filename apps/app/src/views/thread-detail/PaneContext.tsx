@@ -118,6 +118,7 @@ export function usePaneSecondaryPanelRegistration(
 }
 
 export const PaneContext = createContext<PaneContextValue | null>(null);
+export const ThreadVisitContext = createContext(0);
 
 export function usePaneContext(): PaneContextValue {
   const context = useContext(PaneContext);

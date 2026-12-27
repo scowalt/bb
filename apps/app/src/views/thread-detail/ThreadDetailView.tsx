@@ -18,6 +18,7 @@ import {
 } from "@/components/plugin/PluginThreadFixedTabs";
 import { queueSplitDownload } from "@/lib/split-prefetch";
 import {
+  Activity,
   useCallback,
   useEffect,
   useMemo,
@@ -93,6 +94,7 @@ import { resolveAbsoluteFilePath } from "@bb/shared-ui/lib/absolute-file-path";
 import { getThreadDisplayTitle } from "@/lib/thread-title";
 import {
   getProjectComposeRoutePath,
+  getThreadLocationPath,
   type ThreadRoutePathArgs,
 } from "@/lib/route-paths";
 import { THREAD_INFO_FIXED_TAB_REFERENCE } from "@/components/secondary-panel/thread-info-fixed-tab-navigation";
@@ -203,7 +205,7 @@ import {
   useToggleThreadSecondaryPanelSelection,
 } from "./threadSecondaryPanelSelection";
 import { useRouteState } from "@/hooks/useRouteState";
-import { usePaneContext } from "./PaneContext";
+import { ThreadVisitContext, usePaneContext } from "./PaneContext";
 import { PaneThreadActionCommandHandler } from "./PaneThreadActionCommandHandler";
 
 const EMPTY_TERMINAL_SESSIONS: readonly TerminalSession[] = [];
@@ -245,13 +247,41 @@ function RoutedThreadDetailView() {
     return <ThreadDetailNotFound />;
   }
 
-  return (
-    <ThreadDetailViewInternal
-      projectId={projectId}
-      threadId={threadId}
-      timelineEnabled
-    />
-  );
+  return <RecentThreadDetails projectId={projectId} threadId={threadId} />;
+}
+
+const RECENT_THREAD_LIMIT = 3;
+
+function RecentThreadDetails({ projectId, threadId }: ThreadRoutePathArgs) {
+  const [recent, setRecent] = useState([{ projectId, threadId, visit: 0 }]);
+  const isCurrent = (route: ThreadRoutePathArgs) =>
+    route.projectId === projectId && route.threadId === threadId;
+  const current = recent[0];
+  if (current && !isCurrent(current)) {
+    setRecent([
+      { projectId, threadId, visit: current.visit + 1 },
+      ...recent
+        .filter((route) => !isCurrent(route))
+        .slice(0, RECENT_THREAD_LIMIT - 1),
+    ]);
+  }
+
+  return recent.map(({ visit, ...route }, index) => {
+    const active = index === 0;
+    return (
+      <div
+        key={getThreadLocationPath(route)}
+        className={active ? "contents" : "hidden"}
+        inert={!active}
+      >
+        <Activity mode={active ? "visible" : "hidden"}>
+          <ThreadVisitContext.Provider value={visit}>
+            <ThreadDetailViewInternal {...route} timelineEnabled={active} />
+          </ThreadVisitContext.Provider>
+        </Activity>
+      </div>
+    );
+  });
 }
 
 queueSplitDownload("queued-messages-list");
@@ -259,10 +289,12 @@ queueSplitDownload("queued-messages-list");
 const THREAD_TAB_CONTEXT = { kind: "thread" } as const;
 
 export function ThreadDetailView(props: ThreadDetailViewProps) {
-  if (props.surface === "pane") {
+  const { isSplitPane, isMaximized } = usePaneContext();
+  if (props.surface === "page") return <RoutedThreadDetailView />;
+  if (isSplitPane || isMaximized || !props.timelineEnabled) {
     return <ThreadDetailViewInternal {...props} />;
   }
-  return <RoutedThreadDetailView />;
+  return <RecentThreadDetails {...props} />;
 }
 
 function ThreadDetailViewInternal(
