@@ -1105,6 +1105,84 @@ describe("thread runtime cache owner", () => {
     },
   );
 
+  it.each(["held", "removed", "refresh failed"])(
+    "settles a late queued response after an intervening empty queue read: %s",
+    async (outcome) => {
+      const queryClient = createAppQueryClient();
+      const thread = makeThreadListEntryFixture({
+        id: "thread-1",
+        updatedAt: 1,
+      });
+      const sidebarKey = sidebarNavigationQueryKey();
+      const queueKey = threadQueuedMessagesQueryKey(thread.id);
+      queryClient.setQueryData(sidebarKey, makeSidebarNavigation([thread]));
+      queryClient.setQueryData(threadQueryKey(thread.id), thread);
+      queryClient.setQueryData(queueKey, []);
+      if (outcome === "removed")
+        queryClient.setQueryData(
+          threadTimelineQueryKey(thread.id),
+          makeTimelineResponse(),
+        );
+      const held = makeQueuedMessage({
+        state: "waiting",
+        waitingOn: { kind: "plugin", pluginId: "limiter", reason: "busy" },
+      });
+      const request = {
+        id: thread.id,
+        mode: "queue-if-active" as const,
+        input: held.content,
+      };
+      const transaction = await beginSendThreadMessageTransaction({
+        queryClient,
+        request,
+      });
+      if (outcome === "removed") queryClient.setQueryData(queueKey, [held]);
+      queryClient.setQueryData(queueKey, []);
+      const refresh = createDeferredPromise<ThreadQueuedMessage[]>();
+      const readQueue = vi.fn(() => refresh.promise);
+      const queue = new QueryObserver(queryClient, {
+        queryKey: queueKey,
+        queryFn: readQueue,
+        retry: false,
+        staleTime: Infinity,
+      });
+      const stopQueue = queue.subscribe(() => {});
+      const sidebar = new QueryObserver<SidebarBootstrapResponse>(queryClient, {
+        queryKey: sidebarKey,
+        enabled: false,
+      });
+      const idleStates = new Set<ThreadListEntry["queuedWork"]>();
+      const stopSidebar = sidebar.subscribe(({ data }) => {
+        const row = data?.projects[0]?.threads[0];
+        if (row?.runtime.displayStatus === "idle")
+          idleStates.add(row.queuedWork);
+      });
+      try {
+        applySendThreadMessageSuccess({
+          queryClient,
+          realtimeConnected: true,
+          request,
+          result: { ok: true, delivery: "queued", queuedMessage: held },
+          transaction,
+        });
+        expect(queryClient.getQueryData(queueKey)).toEqual([]);
+        expect([...idleStates]).toEqual([]);
+        if (outcome === "refresh failed") refresh.reject(new Error("offline"));
+        else refresh.resolve(outcome === "held" ? [held] : []);
+        await vi.waitFor(() => {
+          expect([...idleStates]).toEqual([
+            outcome === "held" ? "waiting" : "none",
+          ]);
+        });
+        expect(readQueue).toHaveBeenCalledTimes(1);
+      } finally {
+        stopSidebar();
+        stopQueue();
+        queryClient.clear();
+      }
+    },
+  );
+
   it("keeps newer realtime queue and thread state when it arrives before send success", async () => {
     const queryClient = createAppQueryClient({
       defaultOptions: { queries: { gcTime: Infinity, retry: false } },
