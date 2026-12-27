@@ -35,6 +35,7 @@ interface ProjectForSelector {
 export function buildProjectSelectorOptions(
   projects: readonly ProjectForSelector[],
   threads: Iterable<ProjectRecencyThread>,
+  { sidebarIconsEnabled }: { sidebarIconsEnabled: boolean },
 ): ProjectSelectorOption[] {
   const lastStartedAt = projectLastStartedAt(threads);
   return projects
@@ -43,6 +44,9 @@ export function buildProjectSelectorOptions(
       return {
         id: project.id,
         name: project.name,
+        iconUrl: sidebarIconsEnabled
+          ? `/api/v1/plugins/bb-sidebar/http/project-icon?${new URLSearchParams({ projectId: project.id, revision: "0" })}`
+          : null,
         folders: project.sources.map((source) => source.path),
         ...(started === undefined ? {} : { lastStartedAt: started }),
       };
