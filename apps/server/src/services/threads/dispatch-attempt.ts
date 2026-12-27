@@ -74,12 +74,10 @@ import {
 } from "./server-placed-thread.js";
 import { buildExecutionOptions } from "./thread-commands.js";
 import {
-  askAboutRunningTurn,
   logTurnReasoningLevelChange,
   queuedExecutionInputSources,
   reasoningLevelForAttempt,
   reasoningLevelForEditedMessage,
-  runningTurnLevel,
   withTurnReasoningLevel,
   type TurnReasoningLevel,
 } from "./turn-reasoning-level-chooser.js";
@@ -502,33 +500,23 @@ async function runDispatchAttempt(
   const heldUntilTurnEnds =
     serverPlaced && !isServerPlacedProviderSteerable(deps, thread.providerId);
 
-  const executionDefaults = args.executionDefaults ?? { threadId: thread.id };
-  let execution = await buildExecutionOptions(deps, payload, executionDefaults);
+  const execution = await buildExecutionOptions(
+    deps,
+    payload,
+    args.executionDefaults ?? { threadId: thread.id },
+  );
   const executionInputSources =
     claimed?.[0]?.executionInputSources ?? payload.executionInputSources ?? {};
-  const levelArgs = {
+  const turnLevel = await reasoningLevelForAttempt(deps, {
     thread,
     payload,
     execution,
     queuedRows: claimed,
     firstDispatch,
+    joinsRunningTurn: attempt === "join-turn",
     retrying: args.retryOf !== undefined,
     sendNow,
-  };
-  const runningTurnAnswer =
-    attempt === "join-turn" ? await askAboutRunningTurn(deps, levelArgs) : null;
-  let turnLevel: TurnReasoningLevel;
-  if (runningTurnAnswer === null) {
-    turnLevel = await reasoningLevelForAttempt(deps, levelArgs);
-  } else {
-    if (runningTurnAnswer.kind === "named-meanwhile") {
-      const { reasoningLevel: _outdated, ...unnamed } = payload;
-      payload = unnamed;
-      args = { ...args, payload };
-    }
-    execution = await buildExecutionOptions(deps, payload, executionDefaults);
-    turnLevel = runningTurnLevel(deps, thread, execution, runningTurnAnswer);
-  }
+  });
   const turnExecution = withTurnReasoningLevel(execution, turnLevel);
   const { compactFirst: _compactFirst, ...messagePayload } = payload;
   const resolvedPayload = resolveExecutionIntoPayload(

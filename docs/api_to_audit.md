@@ -1509,14 +1509,14 @@ Docs: `providers.md`.
 Registers the one chooser that picks the reasoning level of a turn on a thread
 that already exists. bb asks it when a message, or an edited message, is about
 to start a turn on an idle thread, including a queued message that became
-eligible and bb's own notices. It asks when a message joins a running turn
-too, if the provider declares `capabilities.appliesReasoningLevelMidTurn` and
-neither the message nor the thread's setting names a level. The rest of that
-turn runs at the level it returns, unless someone names one before it answers.
+eligible and bb's own notices. If the provider declares
+`capabilities.appliesReasoningLevelMidTurn`, it also asks about once a minute
+during a turn whose level the chooser picked. The next message that joins the
+turn and names no level brings that answer along, and never waits for it.
 It also asks when it shows the level the next turn would use: the default
-execution options of a thread, and the level a fork copies. It does not ask for a thread's first message, a
-message that joins another provider's running turn, a message that has to wait
-for the running turn, a retry, or compaction.
+execution options of a thread, and the level a fork copies. It does not ask for
+a thread's first message, a message that joins a running turn, a message that
+has to wait for the running turn, a retry, or compaction.
 
 The request has the thread, project, machine, provider, model, the level the
 turn would run at, and `source`. `source` is `explicit` when the message or the
