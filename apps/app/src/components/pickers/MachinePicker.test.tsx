@@ -5,7 +5,6 @@ import type { Host } from "@bb/domain";
 import { makeHost } from "@bb/test-helpers/domain-fixtures";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MachinePickerUI } from "./MachinePicker";
-import type { MachineProviderPresentation } from "@/components/plugin/MachineProviderIcon";
 
 const HOUR_MS = 60 * 60 * 1000;
 
@@ -41,25 +40,47 @@ afterEach(() => {
 
 function renderMachineMenu(overrides?: {
   hosts?: readonly Host[];
-  selectedHostId?: string | null;
   onChange?: (hostId: string) => void;
-  machineProviders?: readonly MachineProviderPresentation[];
 }) {
   render(
     <MachinePickerUI
       hosts={overrides?.hosts ?? [thisMachine, studio, devVm]}
       localDaemonHostId={thisMachine.id}
-      primaryHostId={thisMachine.id}
-      selectedHostId={overrides?.selectedHostId ?? thisMachine.id}
+      selectedHostId={thisMachine.id}
       onChange={overrides?.onChange ?? vi.fn()}
       modal={false}
-      machineProviders={overrides?.machineProviders}
     />,
   );
-  fireEvent.click(screen.getByRole("button", { name: "Machine" }));
+  fireEvent.click(screen.getByRole("button", { name: "Host" }));
 }
 
 describe("MachinePickerUI", () => {
+  it("shows a search field starting at three machines", () => {
+    renderMachineMenu();
+    const search = screen.getByRole("combobox", { name: "Search machines" });
+    fireEvent.change(search, { target: { value: "missing" } });
+    expect(screen.getByText("No machines found")).toBeTruthy();
+    expect(screen.queryByRole("option")).toBeNull();
+  });
+
+  it.each(["removing", "resuming"] as const)(
+    "does not select a machine that is %s",
+    (phase) => {
+      const onChange = vi.fn();
+      renderMachineMenu({
+        hosts: [
+          thisMachine,
+          { ...studio, lifecycle: { ...studio.lifecycle, phase } },
+        ],
+        onChange,
+      });
+      const item = screen.getByRole("option", { name: /Mac Studio/u });
+      expect(item.getAttribute("aria-disabled")).toBe("true");
+      fireEvent.click(item);
+      expect(onChange).not.toHaveBeenCalled();
+    },
+  );
+
   it("fuzzy-searches machine names and host ids, then resets after selection", () => {
     const onChange = vi.fn();
     renderMachineMenu({ hosts: manyHosts, onChange });
@@ -75,7 +96,7 @@ describe("MachinePickerUI", () => {
     fireEvent.keyDown(search, { key: "Enter" });
     expect(onChange).toHaveBeenCalledWith("host_travel");
 
-    fireEvent.click(screen.getByRole("button", { name: "Machine" }));
+    fireEvent.click(screen.getByRole("button", { name: "Host" }));
     expect(
       screen.getByRole<HTMLInputElement>("combobox", {
         name: "Search machines",
