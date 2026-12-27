@@ -11,7 +11,7 @@ import {
 } from "@bb/shared-ui/command";
 import { Popover, PopoverContent, PopoverTrigger } from "@bb/shared-ui/popover";
 import { Icon, type IconName } from "@bb/shared-ui/icon";
-import type { MachineIconInput } from "@bb/domain/machine-icon";
+import type { Host } from "@bb/domain";
 import { LIST_HOVER_TRANSITION } from "@bb/shared-ui/motion";
 import {
   COARSE_POINTER_COMPACT_ICON_SIZE_CLASS,
@@ -85,7 +85,7 @@ export interface ReuseThreadOption {
   path: string | null;
   environmentProviderId: string | null;
   hostName?: string | null;
-  host?: MachineIconInput | null;
+  host?: Host | null;
   threads: ReadonlyArray<{ id: string; title: string }>;
 }
 
