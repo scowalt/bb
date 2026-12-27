@@ -7,8 +7,8 @@ export default {
 };
 
 const projects: readonly ProjectSelectorOption[] = [
-  { id: "proj_bb", name: "bb" },
-  { id: "proj_pierre", name: "pierre" },
+  { id: "proj_bb", name: "bb", iconUrl: null },
+  { id: "proj_pierre", name: "pierre", iconUrl: null },
 ];
 
 const noop = () => {};
@@ -18,7 +18,7 @@ export function Overview() {
     <StoryCard>
       <StoryRow
         label="project selected"
-        hint="trigger shows the project name + Folder icon"
+        hint="Compose shows the project initial beside its name when no icon is available"
       >
         <ProjectSelector projects={projects} value="proj_bb" onChange={noop} />
       </StoryRow>
