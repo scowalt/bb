@@ -9,6 +9,7 @@ import type { FollowUpSubmitMode, PromptDraftState } from "@bb/client-core";
 import {
   memo,
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -67,6 +68,7 @@ import { useIsCompactViewport } from "@bb/shared-ui/hooks/use-compact-viewport";
 import { usePointerCoarse } from "@bb/shared-ui/hooks/use-pointer-coarse";
 import { COARSE_POINTER_INLINE_ICON_ACTION_CLASS } from "@bb/shared-ui/coarse-pointer-sizing";
 import { cn } from "@bb/shared-ui/lib/utils";
+import { ThreadVisitContext } from "@/views/thread-detail/PaneContext";
 import { ThreadTimelineScrollToBottomButton } from "@/views/thread-detail/ThreadTimelineScrollToBottomButton";
 import { formatModelLabel } from "@/hooks/thread-creation-options/selection-state";
 import { ThreadContextWindowIndicator } from "@/components/thread/timeline";
@@ -91,6 +93,7 @@ function PromptBoxWithScrollAnchor({
   ...promptBoxProps
 }: PromptBoxWithScrollAnchorProps) {
   const bottomAnchor = useBottomAnchoredScroll();
+  const visit = useContext(ThreadVisitContext);
   const handleSubmit = (extras?: ComposerSubmitExtras) => {
     const submitted = onSubmit(extras);
     if (scrollToBottomOnSubmit) {
@@ -117,6 +120,7 @@ function PromptBoxWithScrollAnchor({
         };
   return (
     <ComposerBox
+      key={visit}
       {...promptBoxProps}
       onSubmit={handleSubmit}
       submission={anchoredSubmission}
