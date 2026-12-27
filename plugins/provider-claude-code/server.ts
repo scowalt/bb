@@ -103,7 +103,6 @@ export default definePlugin({
         supportsNativeUserQuestion: true,
         fork: "checkpoint",
         supportsManualCompaction: true,
-        appliesReasoningLevelMidTurn: true,
         supportsThreadArchive: false,
         supportsThreadRename: false,
         permissionModes: ["accept-edits", "auto", "full"],
