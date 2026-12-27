@@ -221,6 +221,7 @@ export interface PushSender {
   onThreadIdle(payload: {
     thread: ThreadResponse;
     lastAssistantText: string | null;
+    experimental_contextCompactionOnly?: true;
   }): void;
   onThreadRead(payload: { thread: ThreadResponse }): void;
   receive(id: string): void;
@@ -1072,8 +1073,12 @@ export function createPushSender(args: CreatePushSenderArgs): PushSender {
     onThreadFailed({ thread, error }) {
       schedule(thread.id, "thread-error", firstLine(error ?? ""));
     },
-    onThreadIdle({ thread, lastAssistantText }) {
-      if (thread.visibility !== "visible") return;
+    onThreadIdle({
+      thread,
+      lastAssistantText,
+      experimental_contextCompactionOnly: contextCompactionOnly = false,
+    }) {
+      if (thread.visibility !== "visible" || contextCompactionOnly) return;
       schedule(thread.id, "turn-finished", lastAssistantText ?? "");
     },
     onThreadRead({ thread }) {

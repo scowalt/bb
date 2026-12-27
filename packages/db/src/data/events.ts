@@ -45,8 +45,10 @@ import {
   THREAD_CONTEXT_CLEAR_OPERATION,
   clientTurnRequestIdSchema,
   getThreadEventScopeTurnId,
+  isStandaloneBuiltinCompactCommand,
   parseStoredThreadEvent,
   threadEventTypeValues,
+  turnRequestEventDataSchema,
 } from "@bb/domain";
 import {
   afterCommit,
@@ -3450,7 +3452,7 @@ export function hasRootStoredTurnStarted(
 
 export function findLastCompletedRootStoredTurn(
   db: DbQueryConnection,
-  args: { threadId: string },
+  args: { threadId: string; beforeSequence?: number },
 ): CompletedRootStoredTurn | null {
   const completed = alias(events, "completed");
   const row = db
@@ -3473,6 +3475,9 @@ export function findLastCompletedRootStoredTurn(
         eq(events.threadId, args.threadId),
         eq(events.type, "turn/started"),
         isRootTurnStartedEventData,
+        args.beforeSequence === undefined
+          ? undefined
+          : lt(events.sequence, args.beforeSequence),
       ),
     )
     .orderBy(desc(events.sequence), desc(completed.sequence))
@@ -5166,29 +5171,74 @@ export function isStoredTurnContextCompactionOnly(
   db: DbQueryConnection,
   args: ThreadTurnKey,
 ): boolean {
+  const startedType = "item/started" satisfies ThreadEventType;
   const completedType = "item/completed" satisfies ThreadEventType;
-  const kinds = db.get<{ compaction: number; other: number }>(sql`
-    SELECT
-      EXISTS (
-        SELECT 1 FROM ${events} AS compaction
-          INDEXED BY events_thread_type_item_kind_sequence_idx
-        WHERE compaction.thread_id = ${args.threadId}
-          AND compaction.type = ${completedType}
-          AND compaction.item_kind = 'contextCompaction'
-          AND compaction.turn_id = ${args.turnId}
-          AND compaction.parent_tool_call_id IS NULL
-      ) AS compaction,
-      EXISTS (
-        SELECT 1 FROM ${events} AS other
-          INDEXED BY events_thread_turn_type_item_sequence_idx
-        WHERE other.thread_id = ${args.threadId}
-          AND other.turn_id = ${args.turnId}
-          AND other.type = ${completedType}
-          AND other.parent_tool_call_id IS NULL
-          AND other.item_kind IS NOT 'contextCompaction'
-      ) AS other
+  const compactedType = "thread/compacted" satisfies ThreadEventType;
+  const warningType = "provider/warning" satisfies ThreadEventType;
+  const turnCompletedType = "turn/completed" satisfies ThreadEventType;
+  const compactionOnly = db.get<{ found: number }>(sql`
+    SELECT 1 AS found
+    WHERE NOT EXISTS (
+      SELECT 1 FROM ${events} AS other
+        INDEXED BY events_thread_turn_type_item_sequence_idx
+      WHERE other.thread_id = ${args.threadId}
+        AND other.turn_id = ${args.turnId}
+        AND other.type IN (${startedType}, ${completedType}, ${turnCompletedType})
+        AND other.parent_tool_call_id IS NULL
+        AND CASE other.type
+          WHEN ${turnCompletedType}
+            THEN json_extract(other.data, '$.status') <> 'completed'
+          ELSE other.item_kind IS NOT 'contextCompaction'
+        END
+    )
+    AND EXISTS (
+      SELECT 1 FROM ${events} AS compaction
+        INDEXED BY events_thread_turn_type_item_sequence_idx
+      WHERE compaction.thread_id = ${args.threadId}
+        AND compaction.turn_id = ${args.turnId}
+        AND compaction.type IN (${compactedType}, ${completedType}, ${warningType})
+        AND compaction.parent_tool_call_id IS NULL
+        AND CASE compaction.type
+          WHEN ${compactedType} THEN 1
+          WHEN ${completedType}
+            THEN compaction.item_kind = 'contextCompaction'
+          ELSE json_extract(compaction.data, '$.category') = 'compaction-skipped'
+        END
+    )
   `);
-  return kinds?.compaction === 1 && kinds.other === 0;
+  return (
+    compactionOnly !== undefined && !hasStoredTurnAcceptedPrompt(db, args)
+  );
+}
+
+const turnRequestInputSchema = turnRequestEventDataSchema.pick({
+  input: true,
+});
+
+function hasStoredTurnAcceptedPrompt(
+  db: DbQueryConnection,
+  args: ThreadTurnKey,
+): boolean {
+  const accepted = db
+    .select({ sequence: events.sequence })
+    .from(events)
+    .where(
+      and(
+        eq(events.threadId, args.threadId),
+        eq(events.turnId, args.turnId),
+        eq(events.type, "turn/input/accepted"),
+      ),
+    )
+    .limit(1)
+    .get();
+  if (!accepted) return false;
+  const request = getStoredTurnRequestEventForTurn(db, args);
+  return (
+    request === null ||
+    !isStandaloneBuiltinCompactCommand(
+      turnRequestInputSchema.parse(JSON.parse(request.data)).input,
+    )
+  );
 }
 
 export function getLatestCompletedThreadContextClearSequence(
