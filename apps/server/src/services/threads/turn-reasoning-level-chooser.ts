@@ -242,6 +242,7 @@ interface AttemptLevelArgs {
   execution: ResolvedThreadExecutionOptions;
   queuedRows: readonly QueuedThreadMessageRow[] | null;
   firstDispatch: boolean;
+  joinsRunningTurn: boolean;
   retrying: boolean;
   sendNow: boolean;
 }
@@ -265,13 +266,17 @@ export async function reasoningLevelForAttempt(
     execution,
     named: attemptNamesLevel(args),
   };
-  const startsATurnNow =
-    (thread.status === "idle" || thread.status === "error") &&
+  const startsATurn = thread.status === "idle" || thread.status === "error";
+  const changesTheRunningTurn =
+    args.joinsRunningTurn &&
+    deps.providerRegistry.appliesReasoningLevelMidTurn(thread.providerId);
+  const reachesTheProviderNow =
+    (startsATurn || changesTheRunningTurn) &&
     !args.firstDispatch &&
     !args.retrying &&
     payload.compactFirst !== true &&
     (args.sendNow || (payload.sendAt ?? 0) <= Date.now());
-  return startsATurnNow && !isContextCommand(payload.input)
+  return reachesTheProviderNow && !isContextCommand(payload.input)
     ? chooseTurnLevel(deps, level)
     : levelWithoutAsking(deps, level);
 }

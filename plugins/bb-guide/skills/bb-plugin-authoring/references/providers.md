@@ -218,10 +218,13 @@ bb.providers.experimental_chooseTurnReasoningLevel((request) => {
 
 bb calls it when a message or an edited message is about to start a turn on an
 idle thread, including a queued message that became eligible and bb's own
-notices. It also calls it to show the level the next turn would use (a thread's
-default execution options, and the level a fork copies), so a chooser must not
-treat every call as a turn. It does not call it for a thread's first message, a
-message that joins a running turn or waits for one, a retry, or compaction.
+notices. It also calls it when a message joins a running turn, if the provider
+declares `capabilities.appliesReasoningLevelMidTurn` (bb's Pi and Claude Code
+providers do): the rest of that turn runs at the level you return. It also calls
+it to show the level the next turn would use (a thread's default execution
+options, and the level a fork copies), so a chooser must not treat every call as
+a turn. It does not call it for a thread's first message, a message that joins
+another provider's running turn or waits for a turn, a retry, or compaction.
 
 The `TurnReasoningLevelRequest` has `threadId`, `projectId`, `hostId` (the
 machine, or `null`), `providerId`, `model`, `reasoningLevel` (what the turn

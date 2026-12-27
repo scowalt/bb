@@ -1596,6 +1596,13 @@ export function validatePluginProviderDeclaration(
       );
     }
   }
+  const appliesReasoningLevelMidTurn =
+    capabilities.appliesReasoningLevelMidTurn ?? false;
+  if (typeof appliesReasoningLevelMidTurn !== "boolean") {
+    throw new Error(
+      `provider "${id}" capabilities.appliesReasoningLevelMidTurn must be a boolean`,
+    );
+  }
   if (
     !(PROVIDER_FORK_VALUES as readonly string[]).includes(capabilities.fork)
   ) {
@@ -1608,6 +1615,7 @@ export function validatePluginProviderDeclaration(
     supportsNativeUserQuestion: capabilities.supportsNativeUserQuestion,
     fork: capabilities.fork,
     supportsManualCompaction: capabilities.supportsManualCompaction,
+    appliesReasoningLevelMidTurn,
     supportsThreadArchive: capabilities.supportsThreadArchive,
     supportsThreadRename: capabilities.supportsThreadRename,
     permissionModes: validateProviderLiteralArray({

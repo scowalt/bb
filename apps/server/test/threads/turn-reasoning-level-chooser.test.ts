@@ -447,7 +447,7 @@ describe("the turn reasoning level chooser", () => {
 
   it.each([
     {
-      name: "a message that joins the running turn",
+      name: "a message that joins a running turn whose provider keeps its level",
       status: "active",
       body: { mode: "steer" },
       delivery: "sent",
@@ -475,6 +475,92 @@ describe("the turn reasoning level chooser", () => {
       ).resolves.toMatchObject({ delivery });
 
       await expectOnlyAPlainFollowUpToBeAsked(harness, requests);
+    });
+  });
+
+  describe("when the provider can change a running turn's level", () => {
+    function seedRunningTurn(harness: TestAppHarness, name: string) {
+      vi.spyOn(
+        harness.deps.providerRegistry,
+        "appliesReasoningLevelMidTurn",
+      ).mockReturnValue(true);
+      const fixture = seedRunnableThread(harness, name, { status: "active" });
+      startRunningTurn(harness, fixture);
+      return fixture;
+    }
+
+    it.each([
+      {
+        name: "a message",
+        join: (harness: TestAppHarness, threadId: string) =>
+          send(harness, threadId),
+      },
+      {
+        name: "a subagent's report",
+        join: (harness: TestAppHarness, threadId: string) =>
+          queueParentSystemMessage(harness.deps, {
+            input: textInput("child finished"),
+            parentThreadId: threadId,
+            systemMessageKind: "child-completed",
+            systemMessageSubject: {
+              kind: "thread",
+              threadId: "child-1",
+              threadName: "Child",
+            },
+          }),
+      },
+    ])("runs the turn on at its level once $name joins", async ({ join }) => {
+      await withTestHarness(async (harness) => {
+        const { thread } = seedRunningTurn(harness, "joins");
+        const requests = chooserAnswering("low");
+
+        await join(harness, thread.id);
+
+        const { command } = await waitForQueuedCommand(
+          harness,
+          ({ command }) =>
+            command.type === "turn.submit" && command.threadId === thread.id,
+        );
+        expect(command).toMatchObject({
+          options: { reasoningLevel: "low" },
+          target: { mode: "auto", expectedTurnId: "turn-running" },
+        });
+        expect(recordedLevels(harness, thread.id)).toEqual(["medium", "low"]);
+        expect(requests.map((request) => request.source)).toEqual([null]);
+      });
+    });
+
+    it("hears that the joining message named its level", async () => {
+      await withTestHarness(async (harness) => {
+        const { thread } = seedRunningTurn(harness, "named-join");
+        const requests = chooserAnswering(null);
+
+        await send(harness, thread.id, { reasoningLevel: "low" });
+
+        expect(await commandedLevel(harness, thread.id)).toBe("low");
+        expect(
+          requests.map((request) => [request.source, request.reasoningLevel]),
+        ).toEqual([["explicit", "low"]]);
+      });
+    });
+
+    it.each([
+      { name: "waits for the running turn", body: { mode: "queue-if-active" } },
+      {
+        name: "is scheduled for later",
+        body: { sendAt: Date.now() + 3_600_000 },
+      },
+    ])("is not asked for a message that $name", async ({ body }) => {
+      await withTestHarness(async (harness) => {
+        const { thread } = seedRunningTurn(harness, "waits");
+        const requests = chooserAnswering("low");
+
+        await expect(send(harness, thread.id, body)).resolves.toMatchObject({
+          delivery: "queued",
+        });
+
+        await expectOnlyAPlainFollowUpToBeAsked(harness, requests);
+      });
     });
   });
 
