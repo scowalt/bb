@@ -491,13 +491,10 @@ function reconcileAuthoritativeQueuedMessage({
   queryClient,
   queuedMessage,
   threadId,
-}: {
+}: QueuedMessageResultArgs & {
   insertWhenMissing: boolean;
   optimisticQueuedMessageId: string | null;
-  queryClient: QueryClient;
-  queuedMessage: ThreadQueuedMessage;
-  threadId: string;
-}): void {
+}): boolean {
   const queue = queryClient.setQueryData<ThreadQueuedMessageListResponse>(
     threadQueuedMessagesQueryKey(threadId),
     (currentQueuedMessages) => {
@@ -529,10 +526,24 @@ function reconcileAuthoritativeQueuedMessage({
       }
       return insertWhenMissing
         ? [...currentQueuedMessages, queuedMessage]
-        : currentQueuedMessages;
+        : undefined;
     },
   );
-  const held = queue?.find((message) => message.id === queuedMessage.id);
+  if (!queue) return false;
+  projectWaitingQueuedMessage({ queryClient, threadId, queuedMessage });
+  return true;
+}
+
+function projectWaitingQueuedMessage({
+  queryClient,
+  threadId,
+  queuedMessage,
+}: QueuedMessageResultArgs): void {
+  const held = queryClient
+    .getQueryData<ThreadQueuedMessageListResponse>(
+      threadQueuedMessagesQueryKey(threadId),
+    )
+    ?.find((message) => message.id === queuedMessage.id);
   if (
     held?.systemNotice === null &&
     held.state !== "claimed" &&
@@ -719,22 +730,6 @@ function predictAcceptedTurnThreadState({
       },
     }),
   });
-}
-
-function removeOptimisticTimelineRowIfPresent(
-  queryClient: QueryClient,
-  threadId: string,
-  optimisticRowId: string,
-): boolean {
-  const wasPresent = queryClient
-    .getQueriesData<ThreadTimelineResponse>({
-      queryKey: threadTimelineQueryKeyPrefix(threadId),
-    })
-    .some(([, timeline]) =>
-      timeline?.rows.some((row) => row.id === optimisticRowId),
-    );
-  removeOptimisticTimelineRow(queryClient, threadId, optimisticRowId);
-  return wasPresent;
 }
 
 function predictStopRequest({
@@ -950,32 +945,31 @@ export function applySendThreadMessageSuccess({
 }: ApplySendThreadMessageSuccessArgs): void {
   const optimisticCreatedAt = transaction?.optimisticCreatedAt ?? Date.now();
   if (result.delivery === "queued") {
-    const optimisticTimelineRowRemoved =
-      transaction?.kind === "accepted-turn"
-        ? removeOptimisticTimelineRowIfPresent(
-            queryClient,
-            request.id,
-            transaction.optimisticRowId,
-          )
-        : false;
-    const optimisticQueueUnchanged =
-      transaction?.kind === "accepted-turn" &&
-      (queryClient.getQueryState(threadQueuedMessagesQueryKey(request.id))
-        ?.dataUpdateCount ?? 0) === transaction.optimisticQueueDataUpdateCount;
-    reconcileAuthoritativeQueuedMessage({
+    const queueKey = threadQueuedMessagesQueryKey(request.id);
+    const message = {
+      queryClient,
+      threadId: request.id,
+      queuedMessage: result.queuedMessage,
+    };
+    if (transaction?.kind === "accepted-turn") {
+      removeOptimisticTimelineRow(
+        queryClient,
+        request.id,
+        transaction.optimisticRowId,
+      );
+    }
+    const reconciled = reconcileAuthoritativeQueuedMessage({
+      ...message,
       insertWhenMissing:
         transaction === undefined ||
-        optimisticTimelineRowRemoved ||
-        optimisticQueueUnchanged,
+        (transaction.kind === "accepted-turn" &&
+          (queryClient.getQueryState(queueKey)?.dataUpdateCount ?? 0) ===
+            transaction.optimisticQueueDataUpdateCount),
       optimisticQueuedMessageId:
         transaction?.kind === "queued-message"
           ? transaction.optimisticQueuedMessageId
           : null,
-      queryClient,
-      queuedMessage: result.queuedMessage,
-      threadId: request.id,
     });
-    if (transaction?.kind === "accepted-turn") transaction.prediction.fail();
     prependThreadPromptHistory(
       queryClient,
       request.id,
@@ -984,7 +978,21 @@ export function applySendThreadMessageSuccess({
         input: request.input,
       }),
     );
-    invalidateThreadQueueQueries({ queryClient, threadId: request.id });
+    const queueRefresh = invalidateThreadQueueQueries({
+      queryClient,
+      threadId: request.id,
+    });
+    if (transaction?.kind !== "accepted-turn") return;
+    if (
+      reconciled ||
+      queryClient.getQueryState(queueKey)?.fetchStatus !== "fetching"
+    ) {
+      transaction.prediction.fail();
+      return;
+    }
+    void queueRefresh
+      .then(() => projectWaitingQueuedMessage(message))
+      .finally(() => transaction.prediction.fail());
     return;
   }
 
@@ -1013,7 +1021,7 @@ export function applySendThreadMessageSuccess({
         threadId: request.id,
       });
     }
-    invalidateThreadQueuedMessageListQuery({
+    void invalidateThreadQueuedMessageListQuery({
       queryClient,
       threadId: request.id,
     });
@@ -1104,7 +1112,7 @@ export function rollbackUpdateQueuedMessageTransaction({
         ),
     );
   }
-  invalidateThreadQueueQueries({ queryClient, threadId: request.id });
+  void invalidateThreadQueueQueries({ queryClient, threadId: request.id });
 }
 
 export function applyQueuedMessageUpdateResult({
@@ -1121,7 +1129,7 @@ export function applyQueuedMessageUpdateResult({
           : currentQueuedMessage,
       ) ?? [queuedMessage],
   );
-  invalidateThreadQueueQueries({ queryClient, threadId });
+  void invalidateThreadQueueQueries({ queryClient, threadId });
 }
 
 export async function beginRemoveQueuedMessageTransaction({
@@ -1245,7 +1253,7 @@ export function rollbackRemoveQueuedMessageTransaction({
     threadId: request.id,
   });
   if (!queueRestored) {
-    invalidateThreadQueueQueries({ queryClient, threadId: request.id });
+    void invalidateThreadQueueQueries({ queryClient, threadId: request.id });
   }
 }
 
@@ -1338,7 +1346,7 @@ export function rollbackReorderQueuedMessageTransaction({
       transaction.previousQueuedMessages,
     );
   }
-  invalidateThreadQueueQueries({
+  void invalidateThreadQueueQueries({
     queryClient,
     threadId: request.id,
   });
@@ -1353,7 +1361,7 @@ export function applyQueuedMessagesResult({
     threadQueuedMessagesQueryKey(request.id),
     queuedMessages,
   );
-  invalidateThreadQueueQueries({
+  void invalidateThreadQueueQueries({
     queryClient,
     threadId: request.id,
   });
@@ -1387,7 +1395,7 @@ export function applyQueuedMessageDeleteResult({
   queryClient,
   threadId,
 }: ThreadIdCacheArgs): void {
-  invalidateThreadQueueQueries({ queryClient, threadId });
+  void invalidateThreadQueueQueries({ queryClient, threadId });
 }
 
 export async function beginStopThreadTransaction(
