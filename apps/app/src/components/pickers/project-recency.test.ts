@@ -68,8 +68,26 @@ describe("buildProjectSelectorOptions", () => {
     { id: "fitness", name: "fitness", sources: [] },
   ];
 
+  it("uses the sidebar icon route only when enabled and encodes the project id", () => {
+    const project = { id: "proj_a+b&c", name: "bb-sidebar", sources: [] };
+    expect(
+      buildProjectSelectorOptions([project], [], {
+        sidebarIconsEnabled: true,
+      })[0]?.iconUrl,
+    ).toBe(
+      "/api/v1/plugins/bb-sidebar/http/project-icon?projectId=proj_a%2Bb%26c&revision=0",
+    );
+    expect(
+      buildProjectSelectorOptions([project], [], {
+        sidebarIconsEnabled: false,
+      })[0]?.iconUrl,
+    ).toBeNull();
+  });
+
   it("lists projects A to Z regardless of case, with their folders", () => {
-    const options = buildProjectSelectorOptions(projects, []);
+    const options = buildProjectSelectorOptions(projects, [], {
+      sidebarIconsEnabled: false,
+    });
 
     expect(options.map((option) => option.name)).toEqual([
       "bb",
@@ -90,10 +108,11 @@ describe("buildProjectSelectorOptions", () => {
     const activeThreads = [thread("bb", 100)];
     const archivedThreads = [thread("fitness", 500)];
 
-    const options = buildProjectSelectorOptions(projects, [
-      ...activeThreads,
-      ...archivedThreads,
-    ]);
+    const options = buildProjectSelectorOptions(
+      projects,
+      [...activeThreads, ...archivedThreads],
+      { sidebarIconsEnabled: false },
+    );
 
     expect(
       Object.fromEntries(
@@ -107,9 +126,11 @@ describe("buildProjectSelectorOptions", () => {
   });
 
   it("ignores threads of projects that are not offered", () => {
-    const options = buildProjectSelectorOptions(projects, [
-      thread("personal", 900),
-    ]);
+    const options = buildProjectSelectorOptions(
+      projects,
+      [thread("personal", 900)],
+      { sidebarIconsEnabled: false },
+    );
 
     expect(options.map((option) => option.id)).not.toContain("personal");
     expect(options.every((option) => option.lastStartedAt === undefined)).toBe(
