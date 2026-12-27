@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useContext, useState } from "react";
 import type { ThreadTimelineUnreadDividerPlacement } from "@/components/thread/timeline";
+import { ThreadVisitContext } from "./PaneContext";
 
 interface ThreadUnreadDividerThreadState {
   id: string;
@@ -8,6 +9,7 @@ interface ThreadUnreadDividerThreadState {
 }
 
 interface ThreadUnreadDividerSnapshot {
+  visit: number;
   attentionAt: number;
   autoScroll: boolean;
   placement: ThreadTimelineUnreadDividerPlacement | null;
@@ -64,20 +66,20 @@ function nextThreadUnreadDividerSnapshot(
   currentSnapshot: ThreadUnreadDividerSnapshot | null,
   thread: ThreadUnreadDividerThreadState,
   hasFreshThread: boolean,
+  visit: number,
 ): ThreadUnreadDividerSnapshot | null {
-  const isOpening = currentSnapshot?.threadId !== thread.id;
+  const isOpening =
+    currentSnapshot?.threadId !== thread.id || currentSnapshot.visit !== visit;
   if (isOpening && !hasFreshThread) {
     return null;
   }
-  if (
-    currentSnapshot?.threadId === thread.id &&
-    currentSnapshot.attentionAt === thread.latestAttentionAt
-  ) {
+  if (!isOpening && currentSnapshot.attentionAt === thread.latestAttentionAt) {
     return currentSnapshot;
   }
 
   const placement = buildUnreadDividerPlacement(thread);
   return {
+    visit,
     attentionAt: thread.latestAttentionAt,
     autoScroll: isOpening && placement !== null,
     placement,
@@ -90,6 +92,7 @@ export function useThreadUnreadDividerState({
   routeThreadId,
   thread,
 }: UseThreadUnreadDividerStateArgs): ThreadUnreadDividerState {
+  const visit = useContext(ThreadVisitContext);
   const [snapshot, setSnapshot] = useState<ThreadUnreadDividerSnapshot | null>(
     null,
   );
@@ -114,6 +117,7 @@ export function useThreadUnreadDividerState({
           snapshot,
           trackedThread,
           hasFreshThread,
+          visit,
         );
   if (currentSnapshot !== snapshot) {
     setSnapshot(currentSnapshot);
