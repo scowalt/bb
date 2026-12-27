@@ -27,6 +27,7 @@ export function moveThreadStatus(
       if (to === undefined) return null;
       const stored = readThreadRunState(tx, thread.id);
       const result = writeThreadLifecycleStateInTransaction(tx, {
+        contextCompactionOnly: false,
         failureKind: null,
         next: { ...stored, status: to },
         previous: stored,
@@ -37,6 +38,6 @@ export function moveThreadStatus(
     { behavior: "immediate" },
   );
   if (written === null) return { applied: false };
-  announceThreadStatusChange(deps, written);
+  announceThreadStatusChange(deps, written, false);
   return { applied: true, thread: written };
 }

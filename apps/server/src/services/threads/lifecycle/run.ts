@@ -4,6 +4,7 @@ import {
   getLatestStoredThreadEventOfTypes,
   getLatestThreadSequence,
   getThread,
+  isStoredTurnContextCompactionOnly,
   readThreadRunState,
   writeThreadLifecycleStateInTransaction,
   type DbNotifier,
@@ -48,6 +49,7 @@ export interface ThreadLifecycleTransactionDeps {
 type ThreadRow = NonNullable<ReturnType<typeof getThread>>;
 
 export interface ThreadLifecycleOutcome {
+  contextCompactionOnly: boolean;
   effects: ThreadLifecycleEffect[];
   previousStatus: Thread["status"] | null;
   refusal: ThreadLifecycleRefusal | "not-found" | null;
@@ -229,6 +231,25 @@ function applyTransactionEffect(
   }
 }
 
+function endsContextCompactionOnlyTurn(
+  db: DbQueryConnection,
+  threadId: string,
+  transition: ThreadLifecycleTransition,
+): boolean {
+  return (
+    transition.next.status === "idle" &&
+    transition.effects.some(
+      (effect) =>
+        effect.kind === "turn-ended" &&
+        effect.status === "completed" &&
+        isStoredTurnContextCompactionOnly(db, {
+          threadId,
+          turnId: effect.turnId,
+        }),
+    )
+  );
+}
+
 export function runThreadLifecycleInTransaction(
   deps: ThreadLifecycleTransactionDeps,
   threadId: string,
@@ -237,6 +258,7 @@ export function runThreadLifecycleInTransaction(
   const thread = getThread(deps.db, threadId);
   if (thread === null) {
     return {
+      contextCompactionOnly: false,
       effects: [],
       previousStatus: null,
       refusal: "not-found",
@@ -259,6 +281,7 @@ export function runThreadLifecycleInTransaction(
       "Thread lifecycle input refused",
     );
     return {
+      contextCompactionOnly: false,
       effects: [],
       previousStatus: state.status,
       refusal: transition.refusal,
@@ -268,7 +291,13 @@ export function runThreadLifecycleInTransaction(
       threadId,
     };
   }
+  const contextCompactionOnly = endsContextCompactionOnlyTurn(
+    deps.db,
+    threadId,
+    transition,
+  );
   const written = writeThreadLifecycleStateInTransaction(deps.db, {
+    contextCompactionOnly,
     failureKind:
       input.type === "provisioning.failed" && transition.next.status === "error"
         ? "provisioning"
@@ -298,6 +327,7 @@ export function runThreadLifecycleInTransaction(
     });
   }
   return {
+    contextCompactionOnly,
     effects: postCommit,
     previousStatus: state.status,
     refusal: null,

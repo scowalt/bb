@@ -990,7 +990,6 @@ describe("child completion output is scoped to the completed root turn", () => {
       await vi.waitFor(() =>
         expect(notices()).toEqual([expect.stringContaining("**PASS**")]),
       );
-      const reported = notices();
       await vi.advanceTimersByTimeAsync(60 * 60_000);
       await postDaemonEvents(
         harness,
@@ -999,7 +998,7 @@ describe("child completion output is scoped to the completed root turn", () => {
       );
       await vi.advanceTimersByTimeAsync(10_000);
       expect(getThread(harness.db, seeded.child.id)?.status).toBe("idle");
-      expect(notices()).toEqual(reported);
+      expect(notices()).toEqual([expect.stringContaining("**PASS**")]);
     });
   });
 
