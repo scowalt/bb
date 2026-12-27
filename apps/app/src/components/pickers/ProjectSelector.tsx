@@ -51,6 +51,7 @@ import {
   resolveModelPickerToggle,
   type ModelPickerScope,
 } from "./modelPickerToggle";
+import { ProjectMark } from "./ProjectMark";
 
 const PROJECT_SEARCH_MIN_OPTIONS = 5;
 const NO_HIGHLIGHT_VALUE = "__project-picker-idle__";
@@ -63,6 +64,7 @@ const RECENT_PROJECT_GROUP_CLASS_NAME = "p-1 [&_[cmdk-group-heading]]:py-1";
 export interface ProjectSelectorOption {
   id: string;
   name: string;
+  iconUrl?: string | null;
   folders?: readonly string[];
   lastStartedAt?: number;
 }
@@ -168,11 +170,20 @@ function ProjectItem({
       onSelect={() => onSelect(project.id)}
       className={PROJECT_PICKER_ITEM_CLASS_NAME}
     >
-      <Icon
-        name="Folder"
-        className="size-4 text-muted-foreground"
-        aria-hidden
-      />
+      {project.iconUrl === undefined ? (
+        <Icon
+          name="Folder"
+          className="size-4 text-muted-foreground"
+          aria-hidden
+        />
+      ) : (
+        <ProjectMark
+          key={project.iconUrl}
+          name={project.name}
+          iconUrl={project.iconUrl}
+          placement="row"
+        />
+      )}
       <span className="min-w-0 flex-1 truncate">{project.name}</span>
       {folder === undefined ? null : (
         <span className="max-w-28 shrink-0 truncate font-mono text-2xs text-muted-foreground">
@@ -305,8 +316,9 @@ export function ProjectSelector({
         : noProjectSelected && noProjectLabel !== undefined
           ? noProjectLabel
           : "No project"));
+  const triggerProject = isLoading ? null : (selected ?? fallback);
   const triggerIcon =
-    isLoading || selected || fallback || allProjectsSelected
+    isLoading || triggerProject || allProjectsSelected
       ? "Folder"
       : noProjectSelected
         ? noProjectIcon
@@ -483,11 +495,20 @@ export function ProjectSelector({
           )}
         >
           <span className={OPTION_TRIGGER_CONTENT_CLASS_NAME}>
-            <Icon
-              name={triggerIcon}
-              className="size-3.5 shrink-0"
-              aria-hidden
-            />
+            {triggerProject?.iconUrl === undefined ? (
+              <Icon
+                name={triggerIcon}
+                className="size-3.5 shrink-0"
+                aria-hidden
+              />
+            ) : (
+              <ProjectMark
+                key={triggerProject.iconUrl}
+                name={triggerProject.name}
+                iconUrl={triggerProject.iconUrl}
+                placement="trigger"
+              />
+            )}
             <span className="min-w-0 truncate" data-promptbox-full-label="">
               {triggerLabel}
             </span>
