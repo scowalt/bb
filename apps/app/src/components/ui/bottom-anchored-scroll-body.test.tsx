@@ -2,7 +2,7 @@
 
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { getDefaultStore } from "jotai";
-import { useContext, useEffect, useState } from "react";
+import { Activity, useContext, useEffect, useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   BottomAnchoredScrollBody,
@@ -155,6 +155,33 @@ describe("BottomAnchoredScrollBody", () => {
 
     expect(second.topOf(reader)).toBe(before);
     expect(handles.bottomAnchor?.isAtBottom).toBe(false);
+  });
+
+  it("keeps the latest reading position when a restored thread resumes", () => {
+    const keys = rowKeys("thread-a", 120);
+    const timeline = setup("thread-a", keys);
+    act(() => timeline.layout.userScrollTo(500));
+    act(() => timeline.layout.frame());
+    const thread = (mode: "visible" | "hidden") => (
+      <Activity mode={mode}>
+        <Shell threadId="thread-a" keys={keys} />
+      </Activity>
+    );
+    timeline.view.rerender(<div />);
+    timeline.view.rerender(thread("visible"));
+    act(() => timeline.layout.frame());
+    act(() => timeline.layout.userScrollTo(1_500));
+    act(() => timeline.layout.frame());
+    const reader = timeline.firstVisible();
+    const before = timeline.topOf(reader);
+    expect(handles.bottomAnchor?.positionKeeper.hasUserScrolled()).toBe(true);
+
+    timeline.view.rerender(thread("hidden"));
+    timeline.view.rerender(thread("visible"));
+    act(() => timeline.layout.frame());
+
+    expect(timeline.topOf(reader)).toBe(before);
+    expect(handles.bottomAnchor?.positionKeeper.hasUserScrolled()).toBe(false);
   });
 
   it("returns to the end when the thread was left at the end", () => {
