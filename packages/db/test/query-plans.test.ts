@@ -1388,10 +1388,8 @@ describe("slow query index plans", () => {
       run: (db: DbConnection, threadId: string) =>
         isStoredTurnContextCompactionOnly(db, { threadId, turnId: "turn-1" }),
       plan: [
-        "SCAN CONSTANT ROW",
+        "SEARCH compaction EXISTS USING INDEX events_thread_turn_type_item_sequence_idx (thread_id=? AND turn_id=? AND type=?)",
         "SCALAR SUBQUERY 1",
-        "SEARCH compaction USING INDEX events_thread_type_item_kind_sequence_idx (thread_id=? AND type=? AND item_kind=?)",
-        "SCALAR SUBQUERY 2",
         "SEARCH other USING INDEX events_thread_turn_type_item_sequence_idx (thread_id=? AND turn_id=? AND type=?)",
       ],
     },

@@ -56,6 +56,7 @@ describe("writeThreadLifecycleStateInTransaction", () => {
     };
     const activated = db.transaction((tx: DbTransaction) =>
       writeThreadLifecycleStateInTransaction(tx, {
+        contextCompactionOnly: false,
         failureKind: null,
         next: { ...sent, status: "active" },
         previous: EMPTY,
@@ -69,6 +70,7 @@ describe("writeThreadLifecycleStateInTransaction", () => {
 
     db.transaction((tx: DbTransaction) =>
       writeThreadLifecycleStateInTransaction(tx, {
+        contextCompactionOnly: false,
         failureKind: null,
         next: { ...EMPTY, status: "idle" },
         previous: sent,
@@ -101,6 +103,7 @@ describe("writeThreadLifecycleStateInTransaction", () => {
         .where(eq(threads.id, thread.id))
         .run();
       return writeThreadLifecycleStateInTransaction(tx, {
+        contextCompactionOnly: false,
         failureKind: null,
         next: { ...EMPTY, status: "active" },
         previous: EMPTY,
@@ -120,6 +123,13 @@ describe("writeThreadLifecycleStateInTransaction", () => {
       const cases = [
         { attention: true, parent: false, from: "active", to: "idle" },
         { attention: false, parent: true, from: "active", to: "idle" },
+        {
+          attention: false,
+          compactionOnly: true,
+          parent: false,
+          from: "active",
+          to: "idle",
+        },
         { attention: false, parent: false, from: "starting", to: "active" },
         { attention: true, parent: false, from: "starting", to: "error" },
       ] as const;
@@ -143,6 +153,7 @@ describe("writeThreadLifecycleStateInTransaction", () => {
         vi.setSystemTime(now);
         const result = db.transaction((tx: DbTransaction) =>
           writeThreadLifecycleStateInTransaction(tx, {
+            contextCompactionOnly: "compactionOnly" in testCase,
             failureKind: null,
             next: { ...EMPTY, status: testCase.to },
             previous: EMPTY,

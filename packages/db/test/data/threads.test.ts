@@ -56,6 +56,7 @@ function moveThreadStatus(
     const thread = getThread(tx, threadId);
     if (thread?.status !== from) throw new Error(`thread is not ${from}`);
     return writeThreadLifecycleStateInTransaction(tx, {
+      contextCompactionOnly: false,
       failureKind: null,
       next: { ...empty, status: to },
       previous: empty,

@@ -6523,6 +6523,21 @@ neoromantic/bb-plugin-voice-reactions, listens for it.
 Stabilization requires deciding whether a general `thread.updated` event
 should replace it.
 
+## Compaction-only turns in `thread.idle`
+
+`thread.idle` carries `experimental_contextCompactionOnly: true` when the turn
+that ended only compacted the thread's context, such as an automatic compaction
+of an idle thread or `/compact`. The field is absent after any other turn. bb
+sends no parent notification and leaves a top-level thread read after such a
+turn. Push notifications reads the field to stay silent too. A compaction that
+fails, and a turn that accepted a prompt, are never marked.
+
+Docs: `backend-events.md`.
+
+Stabilization requires deciding whether `experimental_thread.settled` should
+carry it as well, and whether a general "what did this turn do" value would
+serve plugins better than one flag.
+
 ## Thread settled outcomes
 
 `experimental_thread.settled` delivers one `PluginThreadSettledEvent`, a union
