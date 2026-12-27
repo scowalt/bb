@@ -1665,6 +1665,11 @@ export interface PluginProviderCapabilities {
   /** The provider accepts an explicit context-compaction request — gates the
    * compact affordance. */
   supportsManualCompaction: boolean;
+  /** The bridge applies the `reasoningLevel` of a `turn/steer` to the rest of
+   * the running turn — lets the turn reasoning level chooser change a turn
+   * when a message joins it. Defaults to false, where the chooser is not asked
+   * about a running turn. */
+  appliesReasoningLevelMidTurn?: boolean;
   /** The provider keeps its own thread archive, so BB mirrors archive and
    * unarchive onto it instead of tracking the state only in bb's own rows. */
   supportsThreadArchive: boolean;
@@ -2232,9 +2237,12 @@ export interface PluginProviders {
    * Register the one chooser that picks the reasoning level of a turn on a
    * thread that already exists (see docs/api_to_audit.md before relying on
    * it). Core calls it before a message, or an edited message, starts a turn,
-   * and again when it shows the level the next turn would use. It does not
-   * call it for a thread's first message, a message that joins a running
-   * turn, a retry, or compaction. A returned level replaces the level of that
+   * about once a minute during a turn whose level this chooser picked, if the
+   * provider declares `capabilities.appliesReasoningLevelMidTurn` (the next
+   * message brings the answer along if it joins the turn and names no level), and again
+   * when it shows the level the next turn would use. It does not call it for a
+   * thread's first message, a message that joins a running turn, a retry, or
+   * compaction. A returned level replaces the level of that
    * turn, and the turn records it with this plugin's id as
    * `reasoningLevelChosenBy`. A `null` answer, a throw, a call that outlasts 3
    * seconds, or a standard level the thread's provider does not list leaves

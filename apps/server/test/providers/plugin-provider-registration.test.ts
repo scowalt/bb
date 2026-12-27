@@ -91,6 +91,7 @@ describe("buildPluginProviderRegistration", () => {
       fork: "checkpoint",
       supportsManualCompaction:
         normalized.capabilities.supportsManualCompaction,
+      appliesReasoningLevelMidTurn: false,
     });
     expect(registration.bridgeOptions).toStrictEqual({
       launch: { command: "my-agent" },

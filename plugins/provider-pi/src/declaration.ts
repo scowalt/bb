@@ -19,6 +19,7 @@ export function piProviderDeclaration(): ProviderDeclaration {
       supportsNativeUserQuestion: false,
       fork: "checkpoint",
       supportsManualCompaction: true,
+      appliesReasoningLevelMidTurn: true,
       supportsThreadArchive: false,
       supportsThreadRename: false,
       permissionModes: ["full"],
