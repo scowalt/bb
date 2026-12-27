@@ -1,4 +1,5 @@
 import {
+  getLastStoredTurnRequestEvent,
   getThread,
   setThreadExecutionOverride,
   setThreadStartupContext,
@@ -39,9 +40,15 @@ interface TurnReasoningLevelChange {
   reason: string;
 }
 
+interface ThreadLevelReading {
+  override: ReasoningLevel | null;
+  requestSequence: number | null;
+}
+
 export interface TurnReasoningLevel {
   reasoningLevel: ReasoningLevel;
   chosenBy: string | null;
+  readBeforeAsking?: ThreadLevelReading;
   change: TurnReasoningLevelChange | null;
 }
 
@@ -49,6 +56,36 @@ interface TurnLevelArgs {
   thread: Thread;
   execution: Pick<ResolvedThreadExecutionOptions, "model" | "reasoningLevel">;
   named: boolean;
+}
+
+type ThreadLevelDeps = Parameters<typeof getLastExecutionOptions>[0];
+
+function readThreadLevel(
+  deps: ThreadLevelDeps,
+  threadId: string,
+): ThreadLevelReading {
+  return {
+    override: getThread(deps.db, threadId)?.reasoningLevelOverride ?? null,
+    requestSequence:
+      getLastStoredTurnRequestEvent(deps.db, threadId)?.sequence ?? null,
+  };
+}
+
+export function levelWasNamedWhileAsking(
+  deps: ThreadLevelDeps,
+  threadId: string,
+  { readBeforeAsking }: TurnReasoningLevel,
+): boolean {
+  if (readBeforeAsking === undefined) {
+    return false;
+  }
+  const current = readThreadLevel(deps, threadId);
+  return (
+    current.override !== readBeforeAsking.override ||
+    (current.requestSequence !== readBeforeAsking.requestSequence &&
+      getLastExecutionOptions(deps, threadId)?.reasoningLevelChosenBy ===
+        undefined)
+  );
 }
 
 function hasReasoningLevelOverride(
@@ -245,6 +282,7 @@ interface AttemptLevelArgs {
   joinsRunningTurn: boolean;
   retrying: boolean;
   sendNow: boolean;
+  askChooser: boolean;
 }
 
 function attemptNamesLevel(args: AttemptLevelArgs): boolean {
@@ -272,13 +310,17 @@ export async function reasoningLevelForAttempt(
     deps.providerRegistry.appliesReasoningLevelMidTurn(thread.providerId);
   const reachesTheProviderNow =
     (startsATurn || changesTheRunningTurn) &&
+    args.askChooser &&
     !args.firstDispatch &&
     !args.retrying &&
     payload.compactFirst !== true &&
     (args.sendNow || (payload.sendAt ?? 0) <= Date.now());
-  return reachesTheProviderNow && !isContextCommand(payload.input)
-    ? chooseTurnLevel(deps, level)
-    : levelWithoutAsking(deps, level);
+  if (!reachesTheProviderNow || isContextCommand(payload.input)) {
+    return levelWithoutAsking(deps, level);
+  }
+  const readBeforeAsking = readThreadLevel(deps, thread.id);
+  const chosen = await chooseTurnLevel(deps, level);
+  return level.named ? chosen : { ...chosen, readBeforeAsking };
 }
 
 export async function reasoningLevelForEditedMessage(

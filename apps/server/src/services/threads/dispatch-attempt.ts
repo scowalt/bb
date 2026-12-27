@@ -74,6 +74,7 @@ import {
 } from "./server-placed-thread.js";
 import { buildExecutionOptions } from "./thread-commands.js";
 import {
+  levelWasNamedWhileAsking,
   logTurnReasoningLevelChange,
   queuedExecutionInputSources,
   reasoningLevelForAttempt,
@@ -395,6 +396,7 @@ async function runOperationDispatch(
 
 interface DispatchAttemptRun {
   deliveryMode: QueuedMessageDeliveryMode;
+  keepsNamedLevel?: boolean;
   reattempted: boolean;
 }
 
@@ -516,6 +518,7 @@ async function runDispatchAttempt(
     joinsRunningTurn: attempt === "join-turn",
     retrying: args.retryOf !== undefined,
     sendNow,
+    askChooser: run.keepsNamedLevel !== true,
   });
   const turnExecution = withTurnReasoningLevel(execution, turnLevel);
   const { compactFirst: _compactFirst, ...messagePayload } = payload;
@@ -834,6 +837,9 @@ async function runDispatchAttempt(
     ) {
       throw new DispatchThreadChangedError();
     }
+    if (levelWasNamedWhileAsking({ db: tx }, thread.id, turnLevel)) {
+      throw new LevelNamedWhileAskingError();
+    }
     if (claimed !== null) {
       consumeClaimedRows(claimed, thread.id, respectManualStopPause)({ tx });
     }
@@ -885,6 +891,12 @@ async function runDispatchAttempt(
         thread,
       });
     } catch (error) {
+      if (error instanceof LevelNamedWhileAskingError) {
+        return runDispatchAttempt(deps, args, {
+          ...run,
+          keepsNamedLevel: true,
+        });
+      }
       if (!(error instanceof DispatchThreadChangedError)) {
         throw error;
       }
@@ -936,6 +948,9 @@ async function runDispatchAttempt(
       beforeAppendInTransaction,
     });
   } catch (error) {
+    if (error instanceof LevelNamedWhileAskingError) {
+      return runDispatchAttempt(deps, args, { ...run, keepsNamedLevel: true });
+    }
     if (!(error instanceof DispatchThreadChangedError)) {
       throw error;
     }
@@ -955,6 +970,8 @@ async function runDispatchAttempt(
 }
 
 class DispatchThreadChangedError extends Error {}
+
+class LevelNamedWhileAskingError extends Error {}
 
 function futureSendAt(
   sendAt: number | undefined,

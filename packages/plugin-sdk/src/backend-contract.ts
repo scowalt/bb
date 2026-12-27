@@ -1639,8 +1639,8 @@ export interface PluginProviderCapabilities {
   supportsManualCompaction: boolean;
   /** The bridge applies the `reasoningLevel` of a `turn/steer` to the rest of
    * the running turn — lets the turn reasoning level chooser change a turn a
-   * message joins. Defaults to false, where that level waits for the next
-   * turn. */
+   * message joins. Defaults to false, where the chooser is not asked about
+   * such a message. */
   appliesReasoningLevelMidTurn?: boolean;
   /** The provider keeps its own thread archive, so BB mirrors archive and
    * unarchive onto it instead of tracking the state only in bb's own rows. */

@@ -961,7 +961,7 @@ export function requireDispatchableProviderThreadId(
 }
 
 export function getLastExecutionOptions(
-  deps: Pick<AppDeps, "db">,
+  deps: { db: DbQueryConnection },
   threadId: string,
 ): RecordedThreadExecutionOptions | null {
   const row = getLastStoredTurnRequestEvent(deps.db, threadId);

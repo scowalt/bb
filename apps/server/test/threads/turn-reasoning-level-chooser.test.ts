@@ -28,6 +28,7 @@ import {
 import { createThreadFromRequest } from "../../src/services/threads/thread-create.js";
 import { runQueuedMessageDispatch } from "../../src/services/threads/queued-message-dispatch.js";
 import { queueParentSystemMessage } from "../../src/services/threads/parent-system-messages.js";
+import { getLastExecutionOptions } from "../../src/services/threads/thread-events.js";
 import { editThreadMessage } from "../../src/services/threads/thread-edit-message.js";
 import { retryFailedTurn } from "../../src/services/threads/turn-retry.js";
 import { waitForQueuedCommand } from "../helpers/commands.js";
@@ -527,6 +528,87 @@ describe("the turn reasoning level chooser", () => {
         });
         expect(recordedLevels(harness, thread.id)).toEqual(["medium", "low"]);
         expect(requests.map((request) => request.source)).toEqual([null]);
+      });
+    });
+
+    it.each([
+      {
+        name: "in a message",
+        nameIt: (harness: TestAppHarness, threadId: string) =>
+          send(harness, threadId, { mode: "steer", reasoningLevel: "xhigh" }),
+      },
+      {
+        name: "in the thread's setting",
+        nameIt: async (harness: TestAppHarness, threadId: string) =>
+          setThreadExecutionOverride(harness.db, {
+            threadId,
+            reasoningLevelOverride: "xhigh",
+          }),
+      },
+    ])(
+      "keeps a level someone names $name while a report waits for its answer",
+      async ({ nameIt }) => {
+        await withTestHarness(async (harness) => {
+          const { thread } = seedRunningTurn(harness, "named-meanwhile");
+          let markAsked = () => {};
+          let answer = () => {};
+          const asked = new Promise<void>((resolve) => {
+            markAsked = resolve;
+          });
+          const answered = new Promise<void>((resolve) => {
+            answer = resolve;
+          });
+          installChooser(async (request) => {
+            if (request.source === "explicit") return null;
+            markAsked();
+            await answered;
+            return { reasoningLevel: "low", reason: "weekly pace" };
+          });
+
+          const report = queueParentSystemMessage(harness.deps, {
+            input: textInput("child finished"),
+            parentThreadId: thread.id,
+            systemMessageKind: "child-completed",
+            systemMessageSubject: {
+              kind: "thread",
+              threadId: "child-1",
+              threadName: "Child",
+            },
+          });
+          await asked;
+          await nameIt(harness, thread.id);
+          answer();
+          await report;
+
+          expect(recordedLevels(harness, thread.id).at(-1)).toBe("xhigh");
+          expect(
+            getLastExecutionOptions(harness.deps, thread.id)
+              ?.reasoningLevelChosenBy,
+          ).toBeUndefined();
+          expect(listQueuedThreadMessages(harness.db, thread.id)).toHaveLength(
+            0,
+          );
+        });
+      },
+    );
+
+    it("sends two messages that wait for its answer together, each at its level", async () => {
+      await withTestHarness(async (harness) => {
+        const { thread } = seedRunningTurn(harness, "two-messages");
+        const requests = chooserAnswering("low");
+
+        const sent = await Promise.all([
+          send(harness, thread.id, { input: textInput("First") }),
+          send(harness, thread.id, { input: textInput("Second") }),
+        ]);
+
+        expect(sent.map(({ delivery }) => delivery)).toEqual(["sent", "sent"]);
+        expect(recordedLevels(harness, thread.id)).toEqual([
+          "medium",
+          "low",
+          "low",
+        ]);
+        expect(requests).toHaveLength(2);
       });
     });
 
