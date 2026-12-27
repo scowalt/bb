@@ -827,15 +827,29 @@ export function NewThreadComposer({
     [currentProject?.sources],
   );
   const recentArchivedThreadsQuery = useRecentArchivedThreads();
+  const pluginList = usePluginShellSummary();
+  const sidebarIconsEnabled =
+    pluginList.data?.some(
+      (plugin) => plugin.id === "bb-sidebar" && plugin.enabled,
+    ) ?? false;
   const projectOptions = useMemo(
     () =>
-      buildProjectSelectorOptions(projects ?? [], [
-        ...(sidebarNavigationQuery.data?.projects.flatMap(
-          (project) => project.threads,
-        ) ?? []),
-        ...(recentArchivedThreadsQuery.data ?? []),
-      ]),
-    [projects, sidebarNavigationQuery.data, recentArchivedThreadsQuery.data],
+      buildProjectSelectorOptions(
+        projects ?? [],
+        [
+          ...(sidebarNavigationQuery.data?.projects.flatMap(
+            (project) => project.threads,
+          ) ?? []),
+          ...(recentArchivedThreadsQuery.data ?? []),
+        ],
+        { sidebarIconsEnabled },
+      ),
+    [
+      projects,
+      sidebarNavigationQuery.data,
+      recentArchivedThreadsQuery.data,
+      sidebarIconsEnabled,
+    ],
   );
 
   const hostsQuery = useHosts();
@@ -970,7 +984,6 @@ export function NewThreadComposer({
     [availableHosts, environmentProviders, projectGitRemoteUrl, projectSources],
   );
   const { providers: machineProviders } = useSystemMachineProviders();
-  const pluginList = usePluginShellSummary();
 
   const seedSignature = JSON.stringify([
     projectId,
