@@ -10,9 +10,12 @@ import { useResolvedComposerBanners } from "./composer-slot-hooks";
 import { PluginSlotMount } from "./PluginSlotMount";
 import {
   composerScopeIdentity,
+  composerViewDraft,
+  PluginComposerHostProvider,
   type ComposerDraftSource,
   useComposerDraftSelector,
   useOptionalPluginComposerStaticView,
+  usePluginComposerHost,
 } from "./plugin-composer-host";
 
 const BANNER_RECONNECT_GRACE_MS = 350;
@@ -21,13 +24,36 @@ function FollowUpBannerRow({
   children,
   draft,
   bare,
+  onTouchFocus,
 }: {
   children: ReactNode;
   draft: ComposerDraftSource;
   bare: boolean;
+  onTouchFocus?: () => void;
 }) {
   const scope = useOptionalPluginComposerStaticView()?.scope;
   const empty = useComposerDraftSelector(draft, isPromptDraftEmpty);
+  const blank = useComposerDraftSelector(
+    draft,
+    (value) => composerViewDraft(value).isEmpty,
+  );
+  const host = usePluginComposerHost();
+  const bannerHost = useMemo(() => {
+    if (!host || !onTouchFocus || !blank) return host;
+    return {
+      ...host,
+      focus() {
+        if (
+          navigator.userActivation?.isActive &&
+          draft.getCurrent().text.trim()
+        ) {
+          onTouchFocus();
+        } else {
+          host.focus();
+        }
+      },
+    };
+  }, [blank, draft, host, onTouchFocus]);
   const row = useRef<HTMLDivElement>(null);
   const visible = useRef<DOMRect | null>(null);
 
@@ -100,7 +126,9 @@ function FollowUpBannerRow({
       ref={row}
       className={`grid gap-2 ${PROMPT_STACK_TRACK_CLASS} ${bare ? "empty:hidden" : "has-[>:empty]:hidden"}`}
     >
-      {children}
+      <PluginComposerHostProvider value={bannerHost}>
+        {children}
+      </PluginComposerHostProvider>
     </div>
   );
 }
@@ -109,10 +137,12 @@ export function ComposerBannersSlot({
   children,
   ownerPlacement = "after",
   reserveOnInput,
+  onTouchFocus,
 }: {
   children?: ReactNode;
   ownerPlacement?: "before" | "after";
   reserveOnInput?: ComposerDraftSource;
+  onTouchFocus?: () => void;
 }) {
   const view = useOptionalPluginComposerStaticView();
   const banners = useResolvedComposerBanners(view?.scope.kind ?? null);
@@ -142,6 +172,7 @@ export function ComposerBannersSlot({
               <FollowUpBannerRow
                 draft={reserveOnInput}
                 bare={banner.chrome === "bare"}
+                onTouchFocus={onTouchFocus}
               >
                 {content}
               </FollowUpBannerRow>
@@ -151,7 +182,7 @@ export function ComposerBannersSlot({
           </PluginSlotMount>
         );
       }),
-    [banners, reserveOnInput, scopeKey],
+    [banners, onTouchFocus, reserveOnInput, scopeKey],
   );
 
   return (
