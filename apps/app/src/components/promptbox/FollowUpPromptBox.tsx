@@ -13,6 +13,7 @@ import {
   useEffect,
   useLayoutEffect,
   useMemo,
+  useReducer,
   useRef,
   useState,
   type ComponentProps,
@@ -334,6 +335,16 @@ function FollowUpPromptBoxWithComposer({
   );
   const isCompactViewport = useIsCompactViewport();
   const isPointerCoarse = usePointerCoarse();
+  const [bannerFocusRequest, requestBannerFocus] = useReducer(
+    (request: number) => request + 1,
+    0,
+  );
+  const lastBannerFocusRequest = useRef(0);
+  useLayoutEffect(() => {
+    if (bannerFocusRequest === lastBannerFocusRequest.current) return;
+    lastBannerFocusRequest.current = bannerFocusRequest;
+    promptBoxRef.current?.focusEnd({ allowCoarsePointer: true });
+  }, [bannerFocusRequest]);
   const composerInteractionRef = useRef<HTMLDivElement>(null);
   const focusesEditorOnMount = !isPointerCoarse;
   const interactionExpandedRef = useRef(focusesEditorOnMount);
@@ -899,16 +910,26 @@ function FollowUpPromptBoxWithComposer({
         <DefaultFollowUpComposer
           active={composer.threadRuntimeDisplayStatus === "active"}
           composerElement={composerElement}
-          bannerDraft={
-            composerScope !== null && !suppressPluginComposerCustomizations
-              ? composer.draft
-              : null
-          }
           isPrimaryComposer={isPrimaryComposer}
           pendingInteraction={pendingInteraction}
           showScrollToBottomButton={showScrollToBottomButton}
           leadingBanner={leadingBanner}
-          stack={stack}
+          stack={
+            composerScope !== null && !suppressPluginComposerCustomizations ? (
+              <ComposerBannersSlot
+                reserveOnInput={composer.draft}
+                onTouchFocus={
+                  isPointerCoarse && composerScope.kind === "thread"
+                    ? requestBannerFocus
+                    : undefined
+                }
+              >
+                {stack}
+              </ComposerBannersSlot>
+            ) : (
+              stack
+            )
+          }
           stackRef={stackRef}
           onPointerDownCapture={handleComposerPointerDown}
         />
@@ -920,7 +941,6 @@ function FollowUpPromptBoxWithComposer({
 interface DefaultFollowUpComposerProps {
   active: boolean;
   composerElement: ReactNode;
-  bannerDraft: ComposerDraftSource | null;
   isPrimaryComposer: boolean;
   pendingInteraction?: ReactNode;
   showScrollToBottomButton: boolean;
@@ -933,7 +953,6 @@ interface DefaultFollowUpComposerProps {
 function DefaultFollowUpComposer({
   active,
   composerElement,
-  bannerDraft,
   isPrimaryComposer,
   pendingInteraction = null,
   showScrollToBottomButton,
@@ -993,13 +1012,7 @@ function DefaultFollowUpComposer({
           className={`grid gap-2 ${PROMPT_STACK_TRACK_CLASS}`}
         >
           {leadingBanner}
-          {bannerDraft ? (
-            <ComposerBannersSlot reserveOnInput={bannerDraft}>
-              {stack}
-            </ComposerBannersSlot>
-          ) : (
-            stack
-          )}
+          {stack}
           {pendingInteraction}
         </div>
         <div ref={anchorRef} data-follow-up-composer-anchor="">
