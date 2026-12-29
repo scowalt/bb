@@ -43,7 +43,7 @@ import {
   type PromptBoxHandle,
 } from "@/components/promptbox/ComposerBox";
 import { focusPaneComposer } from "@/lib/pane-composer-focus";
-import { useComposers } from "@/lib/plugin-sdk-hooks";
+import { useComposer, useComposers } from "@/lib/plugin-sdk-hooks";
 import {
   resetPluginSlotStoreForTest,
   setPluginSlotRegistrations,
@@ -940,6 +940,75 @@ describe.each(SURFACES)(
     );
   },
 );
+
+describe("follow-up suggestions on a coarse pointer", () => {
+  const suggestion = "Run the tests";
+
+  function Suggestion() {
+    const composer = useComposer();
+    if (!composer.isEmpty) return null;
+    return (
+      <button
+        type="button"
+        onClick={() => {
+          composer.insert(suggestion, { at: "end" });
+          composer.focus();
+        }}
+      >
+        {suggestion}
+      </button>
+    );
+  }
+
+  async function renderSuggestion(text: string, isActive: boolean) {
+    const matchMedia = window.matchMedia;
+    vi.spyOn(window, "matchMedia").mockImplementation((query) => ({
+      ...matchMedia(query),
+      matches: query === "(pointer: coarse)",
+    }));
+    Object.defineProperty(navigator, "userActivation", {
+      configurable: true,
+      value: { isActive },
+    });
+    registerProbePlugin([
+      {
+        id: "suggestions",
+        banners: [{ id: "suggest", chrome: "bare", component: Suggestion }],
+      },
+    ]);
+    await registerComposerPlugin();
+    const { store } = renderSurface(SURFACES[0]!);
+    const editor = COMPOSERS[0]!.editorElement(await composerBox());
+    act(() => store.setText(text, []));
+    expect(document.activeElement).not.toBe(editor);
+    return editor;
+  }
+
+  afterEach(() => {
+    Reflect.deleteProperty(navigator, "userActivation");
+  });
+
+  it.each(["", "  "])(
+    "puts the caret after a suggestion tapped with draft %j",
+    async (text) => {
+      const editor = await renderSuggestion(text, true);
+      fireEvent.click(screen.getByText(suggestion));
+      expect(editor.textContent).toBe(text + suggestion);
+      expect(document.activeElement).toBe(editor);
+      const selection = document.getSelection();
+      expect(selection?.isCollapsed).toBe(true);
+      expect(editor.contains(selection?.anchorNode ?? null)).toBe(true);
+      expect(selection?.anchorOffset).toBe((text + suggestion).length);
+    },
+  );
+
+  it("leaves the editor unfocused without user activation", async () => {
+    const editor = await renderSuggestion("", false);
+    fireEvent.click(screen.getByText(suggestion));
+    expect(editor.textContent).toBe(suggestion);
+    expect(document.activeElement).not.toBe(editor);
+  });
+});
 
 describe("a composer box that reports wrong run and upload state", () => {
   const threadComposer = SURFACES[0]!;
