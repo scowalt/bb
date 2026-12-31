@@ -10,6 +10,7 @@ function fixture() {
     threadId,
     id: sessionId,
     hostId: "host_one",
+    backend: "local",
     profile: "default",
     state: "ready",
     createdAt: 1,

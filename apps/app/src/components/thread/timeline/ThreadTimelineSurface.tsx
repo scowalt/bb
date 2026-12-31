@@ -26,9 +26,10 @@ import {
   useSustainedFlag,
 } from "@/hooks/useSustainedFlag";
 import { ThreadTimelineLoadingSkeleton } from "./ThreadTimelineLoadingSkeleton.js";
-import { useProviderCompactActivity } from "@/components/plugin/ProviderIcon";
+import { PluginSlotMount } from "@/components/plugin/PluginSlotMount";
+import { useAgentPresentation } from "@/components/plugin/ProviderIcon";
 import { useThreadProvider } from "../thread-provider-context.js";
-import { compactTimeline } from "./compact-activity.js";
+import { compactTimeline, hiddenTimeline } from "./compact-activity.js";
 import { ThreadTimelineRows } from "./ThreadTimelineRows.js";
 import { useAutoLoadOlderRows } from "./useAutoLoadOlderRows.js";
 import type { PluginMessageActionSlot } from "@/lib/plugin-slots";
@@ -179,12 +180,17 @@ export function ThreadTimelineSurface({
     !timelineError &&
     !showOngoingIndicator;
   const provider = useThreadProvider();
-  const compact = useProviderCompactActivity(
+  const presentation = useAgentPresentation(
     provider.providerId,
     provider.pluginId,
   );
+  const compact = presentation?.activity === "compact";
+  const hidden = presentation?.activity === "hidden";
   const showActiveThinking =
-    !compact && activeThinking !== null && ongoingIndicatorLabel === undefined;
+    !compact &&
+    !hidden &&
+    activeThinking !== null &&
+    ongoingIndicatorLabel === undefined;
   const activeThinkingText = activeThinking?.text.trim() ?? "";
   const activeThinkingDetails =
     showActiveThinking && activeThinkingText.length > 0
@@ -233,9 +239,15 @@ export function ThreadTimelineSurface({
         : null,
     [compact, timelineRowsWithPendingStop, threadId, activeThinking, working],
   );
-  const displayRows = activity?.rows ?? timelineRowsWithPendingStop;
+  const filtered = useMemo(
+    () => (hidden ? hiddenTimeline(timelineRowsWithPendingStop) : null),
+    [hidden, timelineRowsWithPendingStop],
+  );
+  const displayRows =
+    filtered?.rows ?? activity?.rows ?? timelineRowsWithPendingStop;
   const workingLineInRollUp =
     !compact &&
+    !hidden &&
     activeTurnDisplay === "rollup" &&
     isRunningThreadRuntimeDisplayStatus(threadRuntimeDisplayStatus) &&
     endsInRollUpStep(timelineRowsWithPendingStop);
@@ -261,6 +273,7 @@ export function ThreadTimelineSurface({
   });
   const isOngoingIndicatorVisible =
     showOngoingIndicator &&
+    !(hidden && working) &&
     !workingLineInRollUp &&
     !activity?.showsWorking &&
     (timelineRowsWithPendingStop.length > 0 || isOngoingIndicatorSustained);
@@ -291,9 +304,12 @@ export function ThreadTimelineSurface({
           />
         ) : displayRows.length > 0 ? (
           <ThreadTimelineRows
-            activeTurnDisplay={compact ? "rows" : activeTurnDisplay}
+            activeTurnDisplay={compact || hidden ? "rows" : activeTurnDisplay}
             compactActivity={compact}
-            initialExpanded={activity?.reveal}
+            messagePresentation={
+              presentation?.message ? presentation : undefined
+            }
+            initialExpanded={filtered?.reveal ?? activity?.reveal}
             onEditMessage={onEditMessage}
             inlineMessageEditor={inlineMessageEditor}
             instanceMessageActions={instanceMessageActions}
@@ -307,7 +323,7 @@ export function ThreadTimelineSurface({
             onLoadOlderRows={onLoadOlderRows}
             onPinnedToLatestRows={onPinnedToLatestRows}
             rollUpIdleLabel={
-              showOngoingIndicator ? ongoingIndicatorText : undefined
+              showOngoingIndicator && !hidden ? ongoingIndicatorText : undefined
             }
             timelineRows={displayRows}
             threadId={threadId}
@@ -315,6 +331,23 @@ export function ThreadTimelineSurface({
             unreadDividerAutoScroll={unreadDividerAutoScroll}
             unreadDividerPlacement={unreadDividerPlacement}
           />
+        ) : null}
+        {!isThreadTimelinePending &&
+        !timelineError &&
+        presentation?.timelineFooter ? (
+          <PluginSlotMount
+            pluginId={presentation.pluginId}
+            slotKind="agentPresentation"
+            slotId={presentation.providerId}
+            instanceId={threadId + ":footer"}
+            crashResetKey={String(presentation.generation)}
+            crashFallback={null}
+          >
+            <presentation.timelineFooter
+              threadId={threadId}
+              working={working}
+            />
+          </PluginSlotMount>
         ) : null}
         {hostConnectionNotice ? (
           <TimelineStatusIndicator
@@ -328,7 +361,7 @@ export function ThreadTimelineSurface({
               {showCatchUpIndicator ? <DelayedCatchUpIndicator /> : null}
             </HeightTransition>
             <HeightTransition visible={isOngoingIndicatorVisible}>
-              {!compact || isOngoingIndicatorVisible ? (
+              {(!compact && !hidden) || isOngoingIndicatorVisible ? (
                 <TimelineWorkingIndicator
                   key={ongoingIndicatorKey}
                   details={activeThinkingDetails}

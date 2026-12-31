@@ -90,8 +90,13 @@ export function useLivePreview(args: {
           size,
         });
         if (cancelled) return;
-        if (result.session.state !== "ready") {
-          setStatus("ended");
+        if (
+          result.session.state !== "ready" ||
+          result.session.backend !== "local"
+        ) {
+          setStatus(
+            result.session.backend === "local" ? "ended" : "unavailable",
+          );
           return;
         }
         failures = 0;

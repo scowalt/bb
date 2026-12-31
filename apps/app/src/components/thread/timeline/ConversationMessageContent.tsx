@@ -1,4 +1,5 @@
 import {
+  useContext,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -56,6 +57,7 @@ import {
   closeUnterminatedMarkdownCodeSpan,
   USER_MESSAGE_CHAR_CAP,
 } from "@bb/client-core";
+import { AgentMessageContext, AgentMessageFrame } from "./AgentMessageFrame.js";
 import { turnRequestLabel } from "@bb/client-core";
 import { resolveStreamingMarkdown } from "./streaming-markdown-split.js";
 import { TurnRequestLabel } from "./TurnRequestLabel.js";
@@ -334,6 +336,7 @@ function UserConversationMessage({
   turnRequest,
 }: UserConversationMessageProps) {
   const linkRouting = useMessageLinkRouting(threadId);
+  const frame = useContext(AgentMessageContext);
   const sender = useOtherPerson(senderUserId);
   const side = sender === null ? "end" : "start";
   const automationDue =
@@ -405,6 +408,46 @@ function UserConversationMessage({
   const mutePrefixLength = computeMutedPrefixLength(initiator, text);
   const messageText = text.trim();
   const requestLabel = turnRequestLabel(turnRequest);
+  const content = (
+    <>
+      {messageText ? (
+        <CollapsibleMessageText
+          mentions={mentions}
+          resolveMentionLink={resolveMentionLink}
+          linkRouting={linkRouting}
+          text={text}
+          mutePrefixLength={mutePrefixLength || undefined}
+        />
+      ) : (
+        <p className="text-muted-foreground">Sent attachments</p>
+      )}
+      <ConversationAttachments
+        align={side}
+        filePaths={attachmentItems.filePaths}
+        fileDetails={attachmentItems.fileDetails}
+        imageItems={attachmentItems.imageItems}
+        projectId={projectId}
+      />
+    </>
+  );
+  const actionBar = (
+    <MessageActionBar
+      timestamp={timestamp}
+      alignment={side}
+      underBubble
+      mobileActionDisplay={mobileActionDisplay}
+      actions={actions}
+      metadata={actionMetadata}
+    />
+  );
+  const native = (body: ReactNode = content) => (
+    <>
+      <div className="max-w-full rounded-xl border border-border-seam bg-surface-recessed px-4 py-2.5 text-sm leading-relaxed text-foreground">
+        {body}
+      </div>
+      {actionBar}
+    </>
+  );
 
   return (
     <div className="w-full" data-message-column="">
@@ -444,34 +487,17 @@ function UserConversationMessage({
               {sender.name}
             </div>
           )}
-          <div className="max-w-full rounded-xl border border-border-seam bg-surface-recessed px-4 py-2.5 text-sm leading-relaxed text-foreground">
-            {messageText ? (
-              <CollapsibleMessageText
-                mentions={mentions}
-                resolveMentionLink={resolveMentionLink}
-                linkRouting={linkRouting}
-                text={text}
-                mutePrefixLength={mutePrefixLength || undefined}
-              />
-            ) : (
-              <p className="text-muted-foreground">Sent attachments</p>
-            )}
-            <ConversationAttachments
-              align={side}
-              filePaths={attachmentItems.filePaths}
-              fileDetails={attachmentItems.fileDetails}
-              imageItems={attachmentItems.imageItems}
-              projectId={projectId}
-            />
-          </div>
-          <MessageActionBar
-            timestamp={timestamp}
-            alignment={side}
-            underBubble
-            mobileActionDisplay={mobileActionDisplay}
-            actions={actions}
-            metadata={actionMetadata}
-          />
+          {frame ? (
+            <AgentMessageFrame
+              frame={frame}
+              content={content}
+              actions={actionBar}
+            >
+              {native}
+            </AgentMessageFrame>
+          ) : (
+            native()
+          )}
         </div>
       </div>
     </div>
@@ -542,8 +568,10 @@ function AssistantConversationMessage({
     slotMessage,
     openDirectiveWorkspaceFile,
   );
+  const frame = useContext(AgentMessageContext);
   const markdown = (
     <MarkdownPreview
+      wideBlockLayout={frame ? "contained" : "breakout"}
       allowHtml
       content={liveMarkdown}
       incrementalBlocks
@@ -553,14 +581,8 @@ function AssistantConversationMessage({
     />
   );
 
-  return (
-    <div
-      className={cn(
-        "group/message w-full text-sm font-normal leading-relaxed",
-        PROSE_COLUMN_INSET_CLASS,
-      )}
-      data-message-column="assistant"
-    >
+  const content = (
+    <>
       <SelectableMessageProse onSelect={onSelectProse}>
         <StreamingMarkdownContext.Provider value={streaming}>
           <MessageCodeFences message={slotMessage} streaming={streaming}>
@@ -574,15 +596,49 @@ function AssistantConversationMessage({
         imageItems={attachmentItems.imageItems}
         projectId={projectId}
       />
-      {showActions ? (
-        <MessageActionBar
-          timestamp={timestamp}
-          alignment="start"
-          mobileActionDisplay={mobileActionDisplay}
-          actions={actions}
-          metadata={actionMetadata}
-        />
-      ) : null}
+    </>
+  );
+  const actionBar = showActions ? (
+    <MessageActionBar
+      timestamp={timestamp}
+      alignment="start"
+      mobileActionDisplay={mobileActionDisplay}
+      actions={actions}
+      metadata={actionMetadata}
+    />
+  ) : null;
+  const custom = frame && showActions;
+  return (
+    <div
+      className={cn(
+        "w-full text-sm leading-relaxed",
+        custom
+          ? "min-w-0"
+          : cn("group/message font-normal", PROSE_COLUMN_INSET_CLASS),
+      )}
+      data-message-column="assistant"
+    >
+      {custom ? (
+        <div className="group/message contents">
+          <AgentMessageFrame
+            frame={frame}
+            content={content}
+            actions={actionBar}
+          >
+            {(body = content) => (
+              <div className={cn("font-normal", PROSE_COLUMN_INSET_CLASS)}>
+                {body}
+                {actionBar}
+              </div>
+            )}
+          </AgentMessageFrame>
+        </div>
+      ) : (
+        <>
+          {content}
+          {actionBar}
+        </>
+      )}
     </div>
   );
 }

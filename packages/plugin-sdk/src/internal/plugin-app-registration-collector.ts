@@ -5,6 +5,7 @@ import {
 } from "./app-slots.js";
 import type { ClientBinding } from "../client.js";
 import { applyGraphApp, parseGraphAppEntry } from "./graph-app.js";
+import type { AgentMessageProps } from "./graph-types.js";
 import type { GraphService } from "./graph-contract.js";
 import type { AppRealtime } from "./legacy-realtime.js";
 import type { Transport } from "../service.js";
@@ -301,6 +302,9 @@ export type CollectedPluginProviderIconRegistration = Omit<
   "providerKind"
 > & {
   providerKind: PluginProviderIconRegistration["providerKind"] | "all";
+  activity?: "compact" | "hidden";
+  message?: ComponentType<AgentMessageProps>;
+  timelineFooter?: ComponentType<{ threadId: string; working: boolean }>;
 };
 
 const BARE_KEY_SHORTCUT_MESSAGE =
@@ -1831,7 +1835,41 @@ export function collectPluginAppRegistrations(
           "modelLabel",
           registration.modelLabel,
         );
+        const activity =
+          "apiVersion" in definition && "activity" in registration
+            ? registration.activity
+            : undefined;
+        if (
+          activity !== undefined &&
+          (providerKind !== "agent" ||
+            (activity !== "compact" && activity !== "hidden"))
+        )
+          throw new Error('Agent activity must be "compact" or "hidden"');
+        const message =
+          "apiVersion" in definition && "message" in registration
+            ? registration.message
+            : undefined;
+        if (message !== undefined && providerKind !== "agent")
+          throw new Error("Only agent providers support a message renderer");
+        const footer =
+          "apiVersion" in definition && "timelineFooter" in registration
+            ? registration.timelineFooter
+            : undefined;
+        if (footer !== undefined && providerKind !== "agent")
+          throw new Error("Only agent providers support a timeline footer");
         collected.providerIcons.push({
+          ...(footer !== undefined && {
+            timelineFooter: requireComponent<
+              ComponentType<{ threadId: string; working: boolean }>
+            >(kind, footer),
+          }),
+          ...(message !== undefined && {
+            message: requireComponent<ComponentType<AgentMessageProps>>(
+              kind,
+              message,
+            ),
+          }),
+          ...(activity !== undefined && { activity }),
           providerKind,
           providerId,
           icon: requireComponent(kind, registration.icon),

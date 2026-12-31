@@ -9,7 +9,6 @@ import {
   Storage,
   Threads,
   type Implementation,
-  DesktopBrowsers,
 } from "@get-bb/plugin";
 import {
   definePlugin,
@@ -57,17 +56,20 @@ type RecordEntry = z.infer<typeof recordSchema>;
 const legacyRecordSchema = z
   .object({
     session: sessionSchema.extend({
-      backend: z.enum(["desktop", "local"]),
+      backend: z.enum(["desktop", "local", "chrome"]).default("local"),
       profile: sessionSchema.shape.profile.default(null),
     }),
-    desktop: z.unknown(),
+    desktop: z.unknown().optional(),
     lastUsed: z.number(),
     cleanupPending: z.boolean(),
   })
   .strict();
 const idleTimeoutMs = 30 * 60_000;
 const maxLifetimeMs = 8 * 60 * 60_000;
-const hardDeadline = (session: Session) => session.createdAt + maxLifetimeMs;
+const hardDeadline = (session: Session) =>
+  session.backend !== "local"
+    ? Math.min(session.expiresAt, session.createdAt + maxLifetimeMs)
+    : session.createdAt + maxLifetimeMs;
 const previewWaitMs = 5_000;
 const runCallGraceMs = 10_000;
 const threadSchema = z.object({ threadId: idSchema });
@@ -190,16 +192,17 @@ async function browserAutomation(
     if (current.success) return current.data;
     const legacy = legacyRecordSchema.safeParse(stored);
     if (!legacy.success) return null;
-    const {
-      session: { backend, ...session },
-      lastUsed,
-      cleanupPending,
-    } = legacy.data;
+    const { session, lastUsed, cleanupPending } = legacy.data;
+    const { backend } = session;
     if (backend === "desktop") {
       await ctx.storage.kv.delete(key);
       return null;
     }
-    const record: RecordEntry = { session, lastUsed, cleanupPending };
+    const record: RecordEntry = {
+      session: { ...session, backend },
+      lastUsed,
+      cleanupPending,
+    };
     await ctx.storage.kv.set(key, record);
     return record;
   }
@@ -230,8 +233,24 @@ async function browserAutomation(
     signal = AbortSignal.any([signal, threadLifecycle.signal]);
     signal.throwIfAborted();
     await ctx.threads.get(input.threadId);
-    const hostId = input.hostId ?? (await threadHost(input.threadId));
-    await ctx.people.require("editor", { machine: hostId });
+    const target =
+      "selection" in input
+        ? {
+            backend: "chrome" as const,
+            hostId: input.selection.hostId,
+            profile: null,
+            connection: { chromePort: input.selection.port },
+          }
+        : {
+            backend: "local" as const,
+            hostId: input.hostId ?? (await threadHost(input.threadId)),
+            profile: input.profile,
+            connection:
+              input.profile === null ? {} : { profile: input.profile },
+          };
+    await ctx.people.require(target.backend === "local" ? "editor" : "admin", {
+      machine: target.hostId,
+    });
     if (active.size >= 64)
       throw new Error(
         "Browser session limit reached; close an existing session",
@@ -240,8 +259,9 @@ async function browserAutomation(
     const session: Session = {
       id: randomUUID(),
       threadId: input.threadId,
-      hostId,
-      profile: input.profile,
+      hostId: target.hostId,
+      backend: target.backend,
+      profile: target.profile,
       state: "ready",
       createdAt: now,
       expiresAt: now + idleTimeoutMs,
@@ -268,11 +288,13 @@ async function browserAutomation(
         session.hostId,
         {
           sessionId: session.id,
-          ...(session.profile === null ? {} : { profile: session.profile }),
+          ...target.connection,
           expiresAt: hardDeadline(session),
           idleTimeoutMs,
         },
-        { signal },
+        session.backend === "chrome"
+          ? { signal, timeoutMs: 100_000 }
+          : { signal },
       );
       signal.throwIfAborted();
       return session;
@@ -308,6 +330,8 @@ async function browserAutomation(
       (!busy.get(input.sessionId) && Date.now() >= record.session.expiresAt)
     )
       throw new Error("Session stopped or expired; open a new session");
+    if (record.session.backend === "chrome")
+      await ctx.people.require("admin", { machine: record.session.hostId });
     busy.set(input.sessionId, (busy.get(input.sessionId) ?? 0) + 1);
     try {
       await touch(record);
@@ -338,7 +362,9 @@ async function browserAutomation(
     }
   }
   const viewable = (session: Session) =>
-    session.state === "ready" && Date.now() < session.expiresAt;
+    session.backend === "local" &&
+    session.state === "ready" &&
+    Date.now() < session.expiresAt;
   async function preview(
     input: z.output<typeof previewSchema>,
     signal: AbortSignal,
@@ -365,7 +391,11 @@ async function browserAutomation(
   ): Promise<null> {
     const record = await owned(request.threadId, request.sessionId);
     if (!viewable(record.session))
-      throw new Error("Browser session is not ready; open a new session");
+      throw new Error(
+        record.session.backend === "local"
+          ? "Browser session is not ready; open a new session"
+          : "Viewer input is unavailable for approved Chrome sessions",
+      );
     await touch(record);
     return host.input(
       record.session.hostId,
@@ -490,16 +520,19 @@ async function browserAutomation(
       "For tasks that don't require that tab, use the tool the user explicitly requests. Otherwise, follow any applicable project preference. " +
       "Use another tool only if it is available and permitted. If you can't use the requested tool, explain why and ask before switching tools. " +
       "In the side panel's Remote browser tab, the user sees and controls the same signed-in browser on this thread's host. " +
-      "When using `bb browser-automation`, run `bb browser-automation list --json` first and reuse a ready session, which the user may have opened from the side panel; otherwise run `bb browser-automation open --json`. " +
+      "When using `bb browser-automation`, run `bb browser-automation list --json` first and reuse a ready local session, which the user may have opened from the side panel; otherwise run `bb browser-automation open --json`. " +
       "Pass `--temporary` only when a task needs a clean, signed-out browser. " +
-      "Copy the previewDirective that `open` returns into your next response exactly once as a standalone line, not in backticks or a code fence, and never invent or edit the session ID; it shows the user a live view. " +
+      "When the user asks to use their own running, signed-in Chrome, use `bb browser-automation open --backend chrome --machine <host> --port <number> --json` for a new page without copying cookies. " +
+      "Confirm the machine and port from `chrome://inspect/#remote-debugging` with them first, then ask them to click Allow. Never scan ports or retry without permission. " +
+      "Copy the previewDirective that `open` returns into your next response exactly once as a standalone line, not in backticks or a code fence, and never invent or edit the session ID; it shows the user a live view. User-approved Chrome sessions return no directive. " +
       "Never drive the user's desktop in-app browser with `bb browser` commands; those are for the user's own use.",
   }));
   async function executeCli(request: BrowserCliRequest, context: CliContext) {
     try {
       const input = { ...request.input };
-      if (request.method === "open" && input.hostId !== undefined) {
-        const target = input.hostId.trim();
+      const machine = input.selection?.hostId ?? input.hostId;
+      if (request.method === "open" && machine !== undefined) {
+        const target = machine.trim();
         const hosts = await ctx.hosts.list({ signal: context.signal });
         const idMatch = hosts.find((candidate) => candidate.id === target);
         const matches = idMatch
@@ -511,7 +544,9 @@ async function browserAutomation(
           throw new Error(
             `Machine name '${target}' is ambiguous; use an exact host ID`,
           );
-        input.hostId = matches[0].id;
+        const hostId = matches[0].id;
+        if (input.selection) input.selection = { ...input.selection, hostId };
+        else input.hostId = hostId;
       }
       if (request.scriptFile) {
         if (!request.scriptHost)
@@ -545,7 +580,12 @@ async function browserAutomation(
       const opened =
         request.method === "open" ? sessionSchema.safeParse(result) : null;
       const printable = opened?.success
-        ? { ...opened.data, previewDirective: previewDirective(opened.data.id) }
+        ? {
+            ...opened.data,
+            ...(opened.data.backend === "local"
+              ? { previewDirective: previewDirective(opened.data.id) }
+              : {}),
+          }
         : output.success
           ? {
               ...output.data,

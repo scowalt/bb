@@ -1,6 +1,7 @@
 import type { ActiveThinking } from "@bb/domain";
 import {
   timelineRowChildren,
+  withTimelineRowChildren,
   type TimelineRow,
   type TimelineTurnRow,
 } from "@bb/server-contract";
@@ -20,12 +21,13 @@ function canFoldActivity(row: TimelineRow, reveal: Set<string>): boolean {
       reveal.add(row.id);
     }
   }
-  if (
-    reveal.has(row.id) ||
-    row.status === "error" ||
-    row.status === "interrupted"
-  )
-    return false;
+  return !reveal.has(row.id) && isRoutineActivity(row);
+}
+
+function isRoutineActivity(
+  row: Exclude<TimelineRow, { kind: "conversation" }>,
+) {
+  if (row.status === "error" || row.status === "interrupted") return false;
   if (row.kind === "system") {
     return row.systemKind === "operation" && row.operationKind === "reasoning";
   }
@@ -60,6 +62,30 @@ function canFoldActivity(row: TimelineRow, reveal: Set<string>): boolean {
   }
 }
 
+export function hiddenTimeline(rows: TimelineRow[]) {
+  const reveal = new Set<string>();
+  function visible(items: TimelineRow[], nested: boolean) {
+    const result: TimelineRow[] = [];
+    for (const row of items) {
+      if (row.kind === "conversation") {
+        if (!nested) result.push(row);
+        continue;
+      }
+      const children = timelineRowChildren(row);
+      if (row.kind === "turn" && isRoutineActivity(row) && children) {
+        result.push(...visible(children, nested));
+        continue;
+      }
+      const kept = children && visible(children, nested || row.kind === "work");
+      if (kept?.length) reveal.add(row.id);
+      else if (row.kind !== "turn" && isRoutineActivity(row)) continue;
+      result.push(kept ? withTimelineRowChildren(row, kept) : row);
+    }
+    return result;
+  }
+  return { rows: visible(rows, false), reveal };
+}
+
 function endTime(row: TimelineRow) {
   if (
     row.kind === "work" &&
@@ -87,8 +113,10 @@ export function compactTimeline({
   const result: TimelineRow[] = [];
   const reveal = new Set<string>();
   let run: (TimelineTurnRow & { children: TimelineRow[] }) | undefined;
+  let pending: TimelineTurnRow | undefined;
   function append(row: TimelineRow) {
     if (!canFoldActivity(row, reveal) || row.kind === "turn") {
+      if (row.kind !== "conversation") pending = undefined;
       run = undefined;
       result.push(row);
       return;
@@ -116,6 +144,7 @@ export function compactTimeline({
       };
       result.push(run);
     }
+    if (row.kind === "work" && row.status === "pending") pending = run;
     run.children.push(row);
     run.summaryCount++;
     run.startedAt = Math.min(run.startedAt, row.startedAt);
@@ -148,11 +177,16 @@ export function compactTimeline({
       });
     }
   }
-  if (working && run) {
-    run.status = "pending";
-    run.completedAt = null;
+  const active = run ?? pending;
+  if (working && active) {
+    active.status = "pending";
+    active.completedAt = null;
   }
-  return { rows: result, reveal, showsWorking: working && run !== undefined };
+  return {
+    rows: result,
+    reveal,
+    showsWorking: working && active !== undefined,
+  };
 }
 
 function currentActivity(row: ThreadTimelineViewRow | undefined): string {

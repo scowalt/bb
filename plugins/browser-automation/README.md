@@ -2,7 +2,8 @@
 
 Thread-owned browser scripts in the remote browser: headless Chrome on an
 enrolled bb host that the user also sees and controls in the side panel's
-Remote browser tab. Agents and the user share one signed-in browser.
+Remote browser tab. Agents and the user share one signed-in browser. With the
+user's approval, a session can use their own running Chrome instead.
 
 Browser Automation is optional and disabled by default. Enable it in plugin
 settings when you want to use it.
@@ -22,13 +23,13 @@ installation is never touched. `runtime-pin.ts` pins one exact npm release:
 
 | Field        | Value                                                               |
 | ------------ | ------------------------------------------------------------------- |
-| package      | `dev-browser@1.0.0-rc.4` from `registry.npmjs.org`                  |
+| package      | `dev-browser@1.0.0` from `registry.npmjs.org`                       |
 | repository   | [SawyerHood/dev-browser](https://github.com/SawyerHood/dev-browser) |
-| tag / commit | `v1.0.0-rc.4` at `e5d746f1fc17a3301d6e7f865f89c034f15f69fb`         |
-| linux-x64    | `fa6cec3f84463e171bd7b307e2e1f0243df59c70c38f96d790dc41b160db921a`  |
-| linux-arm64  | `578db7f1e502cf6b9e43ac09e6adc5720f5397fa3e6d6b7b9ba8377708fe040e`  |
-| darwin-x64   | `7cfad83f7f9e16dc5acbc94553430bcd1be24adc4304c0f534805969bfa6d2ba`  |
-| darwin-arm64 | `f0a7e7d10ab8be0fee1ee8ac2ca33d3efc46b493e5e998b29ea75c79479a2e8d`  |
+| tag / commit | `v1.0.0` at `520ba5cb4fa2856a501376cd8a62fe54a6576549`              |
+| linux-x64    | `564b0c85eb653d8a04fc3c2dabe1f3bbfb56c976843c5cd14102855e4ef4381f`  |
+| linux-arm64  | `3b925d89fc8e4627374045c695b0bfd06a6466196e360e7770d8b55020c6aacf`  |
+| darwin-x64   | `bbc851cdb31536f2245eb97a027e198b453541d50f172024d56d4d07a23832fc`  |
+| darwin-arm64 | `24ba8a8841add1f15576b28c57b6ea78addc7f8828f2379db3460f7993d30d63`  |
 
 The digests are the SHA-256 values published in that release's `SHA256SUMS`.
 The pin never follows the `next` or `latest` dist-tags and never falls back to
@@ -118,6 +119,7 @@ tabs. Agents must not use them.
 
 ```sh
 bb browser-automation open [--machine <name-or-id>] [--profile <name> | --temporary] --json
+bb browser-automation open --backend chrome --machine <name-or-id> --port <number> --json
 bb browser-automation list --json
 bb browser-automation run <session-id> --script 'const p = await browser.getPage("main"); await p.goto("https://example.com"); await p.snapshot()' --json
 bb browser-automation run <session-id> --script-file ./check.js --script-host <invoking-host-id> --timeout-ms 30000 --json
@@ -134,6 +136,34 @@ explicitly and is read through the `Files` service, then transferred as script t
 browser host. Relative paths use the invoking CLI working directory. Browser
 file reads/writes still occur on the browser's host; scripts are not run in the
 thread's folder.
+
+### User-approved Chrome
+
+Use `--backend chrome` with explicit permission to work in a running Chrome's signed-in
+profile. The user enables remote debugging in `chrome://inspect/#remote-debugging`,
+confirms the machine and displayed port, and clicks **Allow** on connection.
+It needs `--machine` and cannot use `--profile` or `--temporary`.
+Opening and driving these sessions requires machine admin access in addition
+to thread editor access. No flags, cookie transfer or profile copy are involved.
+
+On that host only, `chrome.ts` connects once to the approval WebSocket at
+`127.0.0.1` on the specified port, path `/devtools/browser`. Chrome deliberately
+returns 404 for `/json/version` in this mode. There's no port discovery, URL
+input, redirect, approval-token reuse or automatic reconnect. The handshake
+allows 60 seconds for approval. A refusal or timeout fails the open.
+
+Puppeteer would normally discover and auto-attach to unrelated tabs. Instead,
+the host gives DevBrowser a single-use Unix socket inside the private runtime
+directory. The adapter answers discovery locally and only attaches to targets
+it creates, plus their frames and dedicated workers. `pages` queries individual
+owned targets, not the browser's tab list. `open` creates a fresh background
+window named `main`; additional named pages work the same way. Existing tabs,
+popups, browser-wide commands, previews and viewer input are unavailable. This limits
+CDP access, not the privileges of trusted scripts or of the signed-in web pages.
+Stop, close, cancellation and expiry disconnect without closing windows or
+Chrome. Turn off remote debugging in Chrome when done.
+
+### Remote browser sessions
 
 With `--temporary`, a session owns a Chrome process and a separate, empty
 profile in a temporary directory that `close` deletes. Otherwise it uses the
@@ -158,7 +188,8 @@ cancellation terminates that session; open another session to resume.
 `close` disposes its processes and session directory. Sessions close after 30 minutes without `run`, `pages`, or `screenshot` activity.
 Each operation renews expiry at its start and completion, up to eight hours from
 creation; active scripts do not count as idle. The hard deadline also stops running
-work. `list` and thumbnail previews do not renew expiry; full-size
+work. Approved Chrome access is time-limited, so those sessions keep a fixed
+deadline 30 minutes after creation. `list` and thumbnail previews do not renew expiry; full-size
 previews and viewer input do. Archiving, deleting, or failing a thread
 closes its sessions; normal idle turns preserve them. Externally invoked CLI
 runs remain subject to the same per-run timeout and absolute session expiry. Run timeouts default to 30 seconds and are
@@ -186,15 +217,16 @@ RPC contract in `contracts.ts` exposes `open`, `list`, `run`, `pages`,
 RPC inputs include `threadId`; session operations also include `sessionId`.
 `open` takes `{threadId, hostId?, profile}`. A missing `hostId` means the
 host of the thread's environment. `profile` defaults to `"default"`, and
-`null` means a temporary profile. Stored session records from the removed
-desktop backend are deleted when the plugin starts.
+`null` means a temporary profile. For approved Chrome it takes
+`{threadId, selection: {backend:"chrome",hostId,port}}` instead. Stored session
+records from the removed desktop backend are deleted when the plugin starts.
 `openForThread` serves the side panel: it returns the thread's newest ready
-session, or opens one with the `default` profile on the host of the
+local session, or opens one with the `default` profile on the host of the
 thread's environment. Concurrent calls for one thread share a single open. A
 thread without an environment fails with a pointer to `open --machine`.
 Agents discover the commands through the skill and CLI help.
 
-The host supervises Chrome and the DevBrowser daemon as separate children. Each
+The host supervises headless Chrome and the DevBrowser daemon as separate children. Each
 child owns a process group. Closing the worker pipe also stops those groups, so
 a worker crash does not leave browsers running. Stop sends TERM then KILL after
 1.5 seconds. The plugin does not discover or kill processes from PID files.
@@ -220,7 +252,7 @@ The card collapses, and its expand button opens the same live view in a
 lightbox sized to the window; on compact screens the lightbox is the shared
 responsive drawer. The lightbox is mounted once per window as an app overlay,
 not inside the card, so it stays open and live when the timeline paginates the
-card away.
+card away. Approved Chrome sessions return no directive and never preview.
 
 Frames come from a second CDP connection that the host worker opens to the
 session's own Chrome (`preview.ts`). It runs `Page.startScreencast` as
@@ -298,7 +330,13 @@ It verifies named pages, navigation, clicking, JPEG bytes, a live preview that
 follows a second named page while its script runs and switches to full-size
 frames on request, serialization,
 independent session cancellation, a synchronous infinite-loop timeout,
-reopening, and closing a runtime session (further runs are rejected).
+reopening, closing a runtime session (further runs are rejected), and
+preservation of a running browser and its page state after a session on it
+closes.
+The Chrome smoke uses the disposable browser's random WebSocket path in place
+of an interactive approval prompt. It checks shared test-site storage, isolation
+from an existing page, clicking, capture and safe detachment. Loopback tests
+exercise the approval path, rejection, cancellation and redirect handling.
 Both smokes link directly to Chrome and exercise the production launch flags
 without a wrapper.
 

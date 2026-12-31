@@ -2,7 +2,8 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
-import { afterEach, expect, it } from "vitest";
+import type { AgentMessageProps } from "@get-bb/plugin/ui";
+import { afterEach, expect, it, vi } from "vitest";
 import type { ActiveThinking } from "@bb/domain";
 import type { TimelineRow } from "@bb/server-contract";
 import { makePluginRegistrationSet } from "@/test/fixtures/plugins";
@@ -24,7 +25,7 @@ import {
 } from "@/lib/plugin-slots";
 import { ThreadProviderContext } from "../thread-provider-context";
 import { ThreadTimelineSurface } from "./ThreadTimelineSurface";
-import { compactTimeline } from "./compact-activity";
+import { compactTimeline, hiddenTimeline } from "./compact-activity";
 
 afterEach(() => {
   cleanup();
@@ -106,10 +107,16 @@ it("keeps approvals, background controls, notices, failures and interruptions ou
     const rows = group([tool, control, thought]).rows;
     expect(rows).toHaveLength(3);
     expect(rows[1]).toBe(control);
+    const expected =
+      control.kind === "work" && control.workKind === "delegation"
+        ? { ...control, childRows: [] }
+        : control;
+    expect(hiddenTimeline([tool, control, thought]).rows).toEqual([expected]);
   }
   const child = delegationRow({ id: "child", childRows: [approvalRow({})] });
   const parent = delegationRow({ id: "parent", childRows: [child] });
   const result = group([parent]);
+  expect(hiddenTimeline([parent]).reveal).toEqual(new Set(["parent", "child"]));
   expect(result.reveal).toEqual(new Set(["parent", "child"]));
   expect(result.rows[0]).toBe(parent);
   const summary = turnRow({ children: [parent] });
@@ -127,7 +134,10 @@ it("keeps approvals, background controls, notices, failures and interruptions ou
   ]);
 });
 
-function transcript() {
+function transcript(
+  message?: (props: AgentMessageProps) => React.ReactElement,
+  activity: "compact" | "hidden" = "compact",
+) {
   setPluginSlotRegistrations(
     "owner",
     makePluginRegistrationSet({
@@ -136,7 +146,12 @@ function transcript() {
           providerKind: "agent",
           providerId: "demo",
           icon: () => null,
-          activity: "compact",
+          activity,
+          timelineFooter:
+            activity === "hidden"
+              ? ({ working }) => (working ? <span>Typing</span> : null)
+              : undefined,
+          message,
         },
       ],
     }),
@@ -169,6 +184,54 @@ function transcript() {
     </QueryClientProvider>
   );
 }
+
+it("shows only the footer during hidden work and no trace after completion", () => {
+  const view = transcript(undefined, "hidden");
+  const prompt = conversationRow({
+    id: "request",
+    seq: 1,
+    role: "user",
+    text: "Please check",
+  });
+  const thinking = {
+    id: thought.id,
+    text: "Private thinking",
+    startedAt: 100,
+    updatedAt: 120,
+  };
+  const { container, rerender } = render(view([prompt], true, thinking));
+  const indicator = screen.getByText("Typing");
+  expect(container.textContent).not.toMatch(/Thinking|Working|Private/);
+  rerender(view([prompt, thought, { ...tool, status: "pending" }], true));
+  expect(screen.getByText("Typing")).toBe(indicator);
+  expect(container.textContent).not.toMatch(/Inspect|Working|Thinking/);
+  expect(container.querySelector('[data-timeline-row-id="read"]')).toBeNull();
+  rerender(view([prompt, thought, tool, reply]));
+  expect(screen.getByText("Please check")).toBeTruthy();
+  expect(screen.getByText("Here is the answer.")).toBeTruthy();
+  expect(container.textContent).not.toMatch(
+    /Typing|Thinking|Worked|Working|Inspect/,
+  );
+  rerender(view([prompt, tool], true, null, "other"));
+  expect(screen.queryByText("Typing")).toBeNull();
+});
+
+it("keeps messages and nested requests without showing their routine siblings", () => {
+  const question = questionRow({});
+  const child = delegationRow({
+    id: "delegate",
+    childRows: [tool, question, thought],
+  });
+  const parent = delegationRow({ id: "parent", childRows: [child] });
+  const history = turnRow({ children: [thought, reply, parent] });
+  const visible = hiddenTimeline([history]);
+  expect(visible.rows).toEqual([
+    reply,
+    { ...parent, childRows: [{ ...child, childRows: [question] }] },
+  ]);
+  expect(visible.reveal.has(child.id)).toBe(true);
+  expect(child.childRows).toHaveLength(3);
+});
 
 it("keeps a single disclosure open as thinking streams, tools run and the answer arrives", () => {
   const view = transcript();
@@ -205,6 +268,98 @@ it("keeps a single disclosure open as thinking streams, tools run and the answer
   fireEvent.click(disclosure);
   expect(disclosure.getAttribute("aria-expanded")).toBe("false");
 });
+
+it("frames only the owner's replies across work and turns, preserving native prompts and actions", () => {
+  const view = transcript(
+    ({ message, previousMessage, nextMessage, content, actions }) => (
+      <div
+        data-testid={"frame-" + message.role}
+        data-before={previousMessage?.id}
+        data-after={nextMessage?.id}
+      >
+        {content}
+        {actions}
+      </div>
+    ),
+  );
+  const prompt = conversationRow({
+    role: "user",
+    id: "question",
+    text: "Hello",
+    seq: 1,
+  });
+  const response = conversationRow({
+    id: "answer",
+    text: "**Ready**",
+    turnId: "another",
+    seq: 5,
+  });
+  const followUp = conversationRow({
+    role: "user",
+    id: "follow-up",
+    text: "Thanks",
+    seq: 6,
+  });
+  const rows = [prompt, tool, response, followUp];
+  const { container, rerender } = render(view(rows));
+  expect(screen.queryByTestId("frame-user")).toBeNull();
+  const promptMarkup = () =>
+    screen.getByText("Hello").closest("[data-message-column]")?.outerHTML;
+  const framedPrompt = promptMarkup();
+  expect(framedPrompt).toBeTruthy();
+  expect(screen.getByTestId("frame-assistant").dataset.after).toBe("follow-up");
+  expect(screen.getByTestId("frame-assistant").dataset.before).toBe("question");
+  expect(
+    screen.getByTestId("frame-assistant").querySelector("strong")?.textContent,
+  ).toBe("Ready");
+  expect(container.querySelectorAll("time")).toHaveLength(2);
+  expect(
+    screen.getByTestId("frame-assistant").querySelector("time"),
+  ).toBeNull();
+  expect(screen.getByRole("button", { name: /Worked/ })).toBeTruthy();
+  expect(
+    screen.getAllByRole("button", { name: "Message actions" }),
+  ).toHaveLength(3);
+  rerender(view(rows, false, null, "unrelated"));
+  expect(screen.queryByTestId("frame-assistant")).toBeNull();
+  expect(promptMarkup()).toBe(framedPrompt);
+  expect(container.querySelectorAll("time")).toHaveLength(3);
+});
+
+it.each(["assistant", "user"] as const)(
+  "keeps native %s messages and actions if a provider frame fails",
+  (role) => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const view = transcript(() => {
+        throw new Error("Bad message frame");
+      });
+      const { container } = render(
+        view([
+          conversationRow({
+            threadId: tool.threadId,
+            id:
+              role === "user"
+                ? tool.threadId + ":provider-input:fallback"
+                : "fallback",
+            role,
+            text: "Still here",
+            seq: 9,
+          }),
+        ]),
+      );
+      expect(screen.getByText("Still here")).toBeTruthy();
+      expect(
+        screen.getByRole("button", { name: "Message actions" }),
+      ).toBeTruthy();
+      expect(container.querySelector("time")).toBeTruthy();
+    } finally {
+      warn.mockRestore();
+      error.mockRestore();
+    }
+  },
+);
 
 it("does not let an unrelated icon override change the thread's display", () => {
   const view = transcript();
@@ -250,6 +405,24 @@ it("shows the harness script description instead of the nested command and step 
     screen.getByRole("button", { name: /^Checking disk usage on bee/ }),
   ).toBe(disclosure);
   expect(container.textContent).not.toMatch(/Running a command|steps|du -sh/);
+  const finding = conversationRow({
+    text: "Logs are taking most of the space.",
+    seq: 9,
+  });
+  rerender(view([thought, nested, finding], true));
+  expect(
+    screen.getByRole("button", { name: /^Checking disk usage on bee/ }),
+  ).toBe(disclosure);
+  expect(container.textContent).toContain("Logs are taking most of the space.");
+  expect(container.textContent).not.toMatch(/Worked|Working/);
+  expect(
+    compactTimeline({
+      rows: [thought, nested, finding],
+      threadId: tool.threadId,
+      working: true,
+      activeThinking: null,
+    }).showsWorking,
+  ).toBe(true);
   rerender(
     view([
       thought,
@@ -365,4 +538,63 @@ it("keeps live background jobs visible without automatically opening script outp
     "false",
   );
   expect(job?.textContent).not.toContain("Raw script output");
+});
+
+it("only lets the owning provider present its own imported input inside the native user bubble", () => {
+  const view = transcript(({ message, messageSeq, Original }) =>
+    message.role === "user" && messageSeq !== 3 ? (
+      <Original>
+        <b>Updated {messageSeq}</b>
+      </Original>
+    ) : (
+      <Original />
+    ),
+  );
+  const rows = [
+    conversationRow({
+      threadId: tool.threadId,
+      seq: 1,
+      id: "local",
+      role: "user",
+      text: "Local",
+    }),
+    conversationRow({
+      threadId: tool.threadId,
+      seq: 2,
+      id: tool.threadId + ":provider-input:remote",
+      role: "user",
+      initiator: "user",
+      text: "Original",
+    }),
+    conversationRow({
+      threadId: tool.threadId,
+      seq: 3,
+      id: tool.threadId + ":provider-input:keep",
+      role: "user",
+      initiator: "user",
+      text: "Unchanged",
+    }),
+    conversationRow({
+      threadId: tool.threadId,
+      seq: 4,
+      id: "reply",
+      role: "assistant",
+      text: "Answer",
+    }),
+  ];
+  const { rerender } = render(view(rows));
+  expect(
+    screen.getByText("Updated 2").closest("[data-message-column]"),
+  ).toBeTruthy();
+  expect(screen.getByText("Local")).toBeTruthy();
+  expect(screen.getByText("Unchanged")).toBeTruthy();
+  expect(screen.getByText("Answer")).toBeTruthy();
+  expect(document.querySelectorAll("[data-message-column]")).toHaveLength(4);
+  expect(screen.queryByText("Original")).toBeNull();
+  expect(
+    screen.getAllByRole("button", { name: "Message actions" }),
+  ).toHaveLength(4);
+  rerender(view(rows, false, null, "other"));
+  expect(screen.getByText("Original")).toBeTruthy();
+  expect(screen.queryByText("Updated 2")).toBeNull();
 });

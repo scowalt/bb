@@ -5,7 +5,11 @@ import {
   type CliContext,
   type CliResult,
 } from "@get-bb/plugin/server";
-import { DEFAULT_PROFILE, profileSchema } from "./contracts.js";
+import {
+  DEFAULT_PROFILE,
+  profileSchema,
+  type ChromeSelection,
+} from "./contracts.js";
 
 export type BrowserCliMethod =
   | "open"
@@ -22,6 +26,7 @@ export interface BrowserCliInput {
   sessionId?: string;
   hostId?: string;
   profile?: string | null;
+  selection?: ChromeSelection;
   script?: string;
   timeoutMs?: number;
   page?: string;
@@ -80,20 +85,37 @@ export function createBrowserAutomationCli(deps: {
     summary:
       "Remote browser sessions on the thread's host, shared with the side panel",
     description:
-      "Sessions run in the remote browser on a bb host: the browser the user sees and controls in the side panel's Remote browser tab. By default they use the host's default profile, so the user and agents share one signed-in browser.\nSessions belong to the thread that opened them. run, pages, and screenshot renew expiry to 30 minutes after use, capped at 8 hours from creation.\nlist and thumbnail previews do not renew expiry; the full-size viewer and its input do. A stopped or expired session cannot be resumed; open a new one.",
+      "Sessions run in the remote browser on a bb host: the browser the user sees and controls in the side panel's Remote browser tab. By default they use the host's default profile, so the user and agents share one signed-in browser.\nWith the user's approval, --backend chrome instead opens a new page in their own running Chrome.\nSessions belong to the thread that opened them. run, pages, and screenshot renew expiry to 30 minutes after use, capped at 8 hours from creation; approved Chrome sessions have a fixed deadline (at most 30 minutes).\nlist and thumbnail previews do not renew expiry; the full-size viewer and its input do. A stopped or expired session cannot be resumed; open a new one.",
     commands: {
       open: cliCommand({
         summary:
-          "Open a remote browser session on the thread's host, shared with the side panel",
+          "Open a remote browser session on the thread's host, shared with the side panel, or a user-approved Chrome session",
+        description:
+          "To use the user's running, signed-in Chrome without importing cookies, confirm the machine and debugging port with them first. Run bb browser-automation open --backend chrome --machine <host> --port <number> --json and have them click Allow. This opens a new page, not an existing tab.",
         constraints: [
-          { kind: "at-most-one", options: ["profile", "temporary"] },
+          { kind: "at-most-one", options: ["profile", "temporary", "port"] },
+          { kind: "requires", option: "port", needs: ["machine"] },
         ],
         options: {
+          backend: {
+            type: "enum",
+            values: ["local", "chrome"],
+            default: "local",
+            description:
+              "local runs the shared remote browser; chrome requests access to the user's running Chrome",
+          },
           machine: {
             type: "string",
             placeholder: "name-or-id",
             description:
               "Host that runs the browser: exact ID or unambiguous name; defaults to the thread's environment host",
+          },
+          port: {
+            type: "integer",
+            min: 1,
+            max: 65535,
+            description:
+              "Loopback port shown at chrome://inspect/#remote-debugging (chrome only); ask the user to click Allow",
           },
           profile: {
             type: "string",
@@ -112,6 +134,30 @@ export function createBrowserAutomationCli(deps: {
         },
         run(input, ctx) {
           const threadId = resolveThreadId(input.options.thread, ctx);
+          const hostId = input.options.machine;
+          const { port } = input.options;
+          if (input.options.backend === "chrome") {
+            if (port === undefined || hostId === undefined) {
+              throw new CliError(
+                "Chrome requires --machine <name-or-id> and --port <number>, and cannot use --profile or --temporary",
+                { code: "invalid_selection" },
+              );
+            }
+            return deps.execute(
+              {
+                method: "open",
+                input: {
+                  threadId,
+                  selection: { backend: "chrome", hostId, port },
+                },
+              },
+              ctx,
+            );
+          }
+          if (port !== undefined)
+            throw new CliError("Only chrome accepts --port", {
+              code: "invalid_selection",
+            });
           const profile = input.options.temporary
             ? null
             : input.options.profile;
@@ -121,7 +167,6 @@ export function createBrowserAutomationCli(deps: {
               { code: "invalid_selection" },
             );
           }
-          const hostId = input.options.machine;
           return deps.execute(
             {
               method: "open",
@@ -304,7 +349,7 @@ export function createBrowserAutomationCli(deps: {
       }),
       close: cliCommand({
         summary:
-          "End the session and close its named pages; a shared profile keeps its other tabs",
+          "End the session and close its named pages; a shared profile keeps its other tabs, and approved Chrome is only detached",
         positionals: [SESSION_POSITIONAL],
         options: { thread: THREAD_OPTION, json: JSON_OPTION },
         run: (input, ctx) =>
@@ -334,7 +379,7 @@ export function browserCliFailure(error: unknown): CliError {
     });
   }
   if (
-    /stopped or expired|stopped, expired, or worker restarted|Session expired|Browser session stopped|does not belong to this thread/u.test(
+    /stopped or expired|stopped, expired, or worker restarted|Session expired|Browser session stopped|Chrome disconnected|does not belong to this thread/u.test(
       message,
     )
   ) {

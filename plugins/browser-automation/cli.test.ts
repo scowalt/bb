@@ -5,7 +5,11 @@ import {
   createBrowserAutomationCli,
   type BrowserCliRequest,
 } from "./cli.js";
-import { previewSchema, runSchema } from "./contracts.js";
+import {
+  chromeSelectionSchema,
+  previewSchema,
+  runSchema,
+} from "./contracts.js";
 
 const id = "1a12a3f1-12de-4fbb-a011-df0905678757";
 
@@ -58,10 +62,52 @@ describe("CLI boundaries", () => {
     expect(badProfile.exitCode).toBe(1);
     expect(badProfile.stderr).toContain("Profile names");
 
-    const oldBackend = await invoke(["open", "--backend", "local"]);
+    const oldBackend = await invoke(["open", "--backend", "desktop"]);
     expect(oldBackend.exitCode).toBe(1);
-    expect(oldBackend.stderr).toContain("unknown option '--backend'");
+    expect(oldBackend.stderr).toContain(
+      "invalid value 'desktop' for --backend. Expected one of: local, chrome",
+    );
     expect(execute).toHaveBeenCalledTimes(3);
+  });
+
+  it("requires an explicit machine and loopback port for user-approved Chrome", async () => {
+    const { invoke, requestFor, execute } = cli();
+    const args = ["open", "--backend", "chrome", "--machine", "host"];
+    const port = ["--port", "9222"];
+    for (const argv of [
+      [...args.slice(0, 3), ...port],
+      args,
+      ...["0", "65536", "9222.5", "ws://outside.invalid:9222"].map((value) => [
+        ...args,
+        "--port",
+        value,
+      ]),
+      ...[["--temporary"], ["--profile", "work"], ["--tab", "tab"]].map(
+        (flags) => [...args, ...port, ...flags],
+      ),
+      ["open", "--machine", "host", ...port],
+      ["open", "--backend", "local", "--machine", "host", ...port],
+    ])
+      expect((await invoke(argv)).exitCode, argv.join(" ")).toBe(1);
+    expect(execute).not.toHaveBeenCalled();
+    const { input } = await requestFor([...args, ...port]);
+    expect(input.selection).toEqual({
+      backend: "chrome",
+      hostId: "host",
+      port: 9222,
+    });
+    for (const override of [
+      { port: 0 },
+      { port: 65536 },
+      { port: "9222" },
+      { port: 1.2 },
+      { connectionUrl: "ws://outside.invalid" },
+      { tabId: "other" },
+    ])
+      expect(
+        chromeSelectionSchema.safeParse({ ...input.selection, ...override })
+          .success,
+      ).toBe(false);
   });
 
   it("rejects ignored flags and both script sources", async () => {

@@ -159,7 +159,7 @@ export function createHostEntry(
     ctx: HostContext,
     call: HostCall,
     signal: AbortSignal,
-    profile: string | undefined,
+    browser: { chromePort?: number; profile?: string },
   ) {
     const attached = await attachRuntime(ctx, call);
     let runtime: ResolvedRuntime;
@@ -172,7 +172,8 @@ export function createHostEntry(
     return factory({
       ...ctx.paths,
       runtime,
-      profile,
+      chromePort: browser.chromePort,
+      profile: browser.profile,
       signal,
     });
   }
@@ -241,7 +242,7 @@ export function createHostEntry(
             abort.signal,
           ]);
           const session: Session = {
-            runtime: start(ctx, call, signal, input.profile),
+            runtime: start(ctx, call, signal, input),
             abort,
             lease: call.retainWorker(),
             expiresAt: input.expiresAt,
@@ -285,6 +286,10 @@ export function createHostEntry(
         async preview(input, call) {
           const session = await available(input.sessionId);
           const runtime = await session.runtime;
+          if (!runtime.preview)
+            throw new Error(
+              "Live preview is unavailable for approved Chrome sessions",
+            );
           if (input.size === "full") session.lastUsed = Date.now();
           return {
             frame: await runtime.preview.next(
@@ -298,6 +303,10 @@ export function createHostEntry(
         async input(input, call) {
           const session = await available(input.sessionId);
           const runtime = await session.runtime;
+          if (!runtime.preview)
+            throw new Error(
+              "Viewer input is unavailable for approved Chrome sessions",
+            );
           session.lastUsed = Date.now();
           await runtime.preview.input(
             input.actions,

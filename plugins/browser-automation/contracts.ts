@@ -4,6 +4,7 @@ import { z } from "zod";
 export { previewDirective } from "./preview-directive.js";
 export const idSchema = z.string().min(1).max(160);
 export const sessionIdSchema = z.string().uuid();
+const chromePortSchema = z.number().int().min(1).max(65535);
 export const profileSchema = z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/);
 export const DEFAULT_PROFILE = "default";
 export const sessionSchema = z
@@ -11,6 +12,7 @@ export const sessionSchema = z
     id: sessionIdSchema,
     threadId: idSchema,
     hostId: idSchema,
+    backend: z.enum(["local", "chrome"]),
     profile: profileSchema.nullable(),
     state: z.enum(["ready", "stopped", "closed"]),
     createdAt: z.number().int(),
@@ -18,13 +20,24 @@ export const sessionSchema = z
   })
   .strict();
 export type Session = z.infer<typeof sessionSchema>;
-export const openSchema = z
+export const chromeSelectionSchema = z
   .object({
-    threadId: idSchema,
-    hostId: idSchema.optional(),
-    profile: profileSchema.nullable().default(DEFAULT_PROFILE),
+    backend: z.literal("chrome"),
+    hostId: idSchema,
+    port: chromePortSchema,
   })
   .strict();
+export type ChromeSelection = z.infer<typeof chromeSelectionSchema>;
+export const openSchema = z.union([
+  z
+    .object({
+      threadId: idSchema,
+      hostId: idSchema.optional(),
+      profile: profileSchema.nullable().default(DEFAULT_PROFILE),
+    })
+    .strict(),
+  z.object({ threadId: idSchema, selection: chromeSelectionSchema }).strict(),
+]);
 export const ownedSchema = z
   .object({ threadId: idSchema, sessionId: sessionIdSchema })
   .strict();
@@ -245,11 +258,17 @@ export const BrowserHost = defineService(
       input: z
         .object({
           sessionId: sessionIdSchema,
+          chromePort: chromePortSchema.optional(),
           profile: profileSchema.optional(),
           expiresAt: z.number().int(),
           idleTimeoutMs: z.number().int().positive(),
         })
-        .strict(),
+        .strict()
+        .refine(
+          ({ chromePort, profile }) =>
+            chromePort === undefined || profile === undefined,
+          "Select only one browser connection",
+        ),
       output: z.null(),
     }),
     run: method({

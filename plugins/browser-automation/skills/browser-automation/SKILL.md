@@ -1,6 +1,6 @@
 ---
 name: browser-automation
-description: "Drives the shared Remote browser, the same signed-in browser the user sees in the side panel. Use by default for web browsing: test a web UI, take screenshots, fill forms, or work on a site that needs clicks or a sign-in. Skip it when the user or project picks another browsing tool."
+description: "Drives the shared Remote browser, the same signed-in browser the user sees in the side panel, or the user's own running Chrome with their approval. Use by default for web browsing: test a web UI, take screenshots, fill forms, or work on a site that needs clicks or a sign-in. Skip it when the user or project picks another browsing tool."
 ---
 
 # Browser automation
@@ -15,9 +15,9 @@ It drives headless Chrome on a bb host, and the user sees and controls it in the
 side panel's Remote browser tab. Don't use `bb browser` to drive the user's
 desktop in-app browser. Those commands are for the user's own tabs.
 
-Run `list` first and reuse a `ready` session the thread already has, because the
-user may have opened one from the side panel. Otherwise open one session, keep
-its ID, then work in short scripts: inspect, act, verify, close.
+Run `list` first and reuse a `ready` local session the thread already has,
+because the user may have opened one from the side panel. Otherwise open one
+session, keep its ID, then work in short scripts: inspect, act, verify, close.
 
 ```sh
 bb browser-automation list --json
@@ -40,6 +40,12 @@ and tabs, and it keeps them across sessions. `localhost` means that host.
   lowercase letters, digits, and dashes.
 - `--temporary` uses a clean, signed-out profile that is deleted on close. Use it
   only when the task needs a fresh browser.
+- `--backend chrome --machine <host> --port <number>` opens a new page in the
+  user's own running, signed-in Chrome, without copying cookies. Use it only when
+  the user explicitly asks for their Chrome. Confirm the machine and the port
+  shown in `chrome://inspect/#remote-debugging` with them first, and tell them
+  when to click **Allow**. Read
+  [Chrome approval](references/sessions.md#chrome-approval) before opening.
 
 If a host is unavailable or its runtime fails to install, report that as a setup
 problem. Never switch host silently. Cloud browsers and arbitrary CDP endpoints
@@ -53,7 +59,8 @@ A session belongs to the current thread, or to `--thread <id>` outside one.
 `::browser-preview{session="<session-id>"}`. Copy it into your next message
 exactly once, on its own line, before you go on. Don't put it in backticks or a
 code fence, and don't change the ID. It becomes a live view of the browser that
-the user can expand to click, type, scroll, navigate, and switch tabs.
+the user can expand to click, type, scroll, navigate, and switch tabs. Approved
+Chrome sessions return none.
 
 ## Work in the page
 

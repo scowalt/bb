@@ -126,6 +126,95 @@ describe("server session ownership", () => {
     }
   });
 
+  it("routes approved Chrome to the selected machine without desktop access, preview or a persisted endpoint", async () => {
+    const h = await setup();
+    try {
+      const result = await h.harness.behavior.runCli(
+        [
+          "open",
+          "--backend",
+          "chrome",
+          "--machine",
+          "Lab workstation",
+          "--port",
+          "9222",
+          "--json",
+        ],
+        { threadId: "thread-test" },
+      );
+      expect(result.exitCode, result.stderr).toBe(0);
+      const session = sessionSchema.parse(JSON.parse(result.stdout));
+      expect(session).toMatchObject({
+        backend: "chrome",
+        hostId: "local-host",
+      });
+      expect(result.stdout).not.toMatch(/"port"|previewDirective|ws:\/\//);
+      expect(await listed(h, session.id)).toEqual(session);
+      expect(h.worker).toHaveBeenCalledWith(
+        expect.objectContaining({
+          method: "open",
+          hostId: "local-host",
+          input: {
+            sessionId: session.id,
+            chromePort: 9222,
+            expiresAt: session.expiresAt,
+            idleTimeoutMs: expect.any(Number),
+          },
+        }),
+      );
+      expect(
+        h.harness.sdk.callsTo("experimental_desktopBrowsers.listInstances"),
+      ).toHaveLength(0);
+      await expect(
+        h.harness.behavior.callRpc("pages", {
+          threadId: "other",
+          sessionId: session.id,
+        }),
+      ).rejects.toThrow();
+      expect(
+        await h.harness.behavior.callRpc("preview", ownedBy(session.id)),
+      ).toMatchObject({ frame: null });
+      await h.harness.behavior.callRpc("pages", ownedBy(session.id));
+      await h.harness.behavior.callRpc("close", ownedBy(session.id));
+      expect(h.worker.mock.calls.map(([call]) => call.method)).toEqual([
+        "prepare",
+        "open",
+        "run",
+        "close",
+      ]);
+    } finally {
+      await h.harness.lifecycle.dispose();
+    }
+  });
+
+  it("requires machine admin for both opening Chrome and using an approved session", async () => {
+    const h = await setup();
+    const people = h.harness.experimental_people;
+    const editor = people.add("Editor", { bb: "editor" });
+    const open = () =>
+      h.harness.behavior.callRpc("open", {
+        threadId: "thread-test",
+        selection: { backend: "chrome", hostId: "local-host", port: 9222 },
+      });
+    try {
+      await expect(people.as(editor, open)).rejects.toThrow("admin");
+      expect(h.worker).not.toHaveBeenCalled();
+      const session = sessionSchema.parse(await open());
+      await expect(
+        people.as(editor, () =>
+          h.harness.behavior.callRpc("pages", ownedBy(session.id)),
+        ),
+      ).rejects.toThrow("admin");
+      expect(h.worker.mock.calls.map(([call]) => call.method)).toEqual([
+        "prepare",
+        "open",
+      ]);
+      expect((await listed(h, session.id))?.state).toBe("ready");
+    } finally {
+      await h.harness.lifecycle.dispose();
+    }
+  });
+
   it("prefers an exact machine ID over a matching name", async () => {
     const h = await setup();
     h.harness.sdk.stub("hosts.list", async () => [
@@ -925,6 +1014,7 @@ describe("server live preview", () => {
       });
       const desktopId = "0b7d9a4e-2f1c-4c3a-9e8d-7f6a5b4c3d2e";
       const localId = "6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b";
+      const backendlessId = "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d";
       const profilelessId = "3c2b1a09-8f7e-4d6c-9b5a-4e3d2c1b0a9f";
       const stored = {
         [desktopId]: {
@@ -940,6 +1030,11 @@ describe("server live preview", () => {
         [localId]: {
           session: legacy(localId, { backend: "local", profile: "default" }),
           desktop: null,
+          lastUsed: createdAt,
+          cleanupPending: false,
+        },
+        [backendlessId]: {
+          session: legacy(backendlessId, { profile: "work" }),
           lastUsed: createdAt,
           cleanupPending: false,
         },
@@ -959,10 +1054,15 @@ describe("server live preview", () => {
           threadId: "thread-test",
         }),
       );
-      expect(sessions.map((entry) => [entry.id, entry.profile]).sort()).toEqual(
+      expect(
+        sessions
+          .map((entry) => [entry.id, entry.backend, entry.profile])
+          .sort(),
+      ).toEqual(
         [
-          [localId, "default"],
-          [profilelessId, null],
+          [localId, "local", "default"],
+          [backendlessId, "local", "work"],
+          [profilelessId, "local", null],
         ].sort(),
       );
       expect(
@@ -971,7 +1071,7 @@ describe("server live preview", () => {
       expect(
         await current.bb.storage.kv.get(`sessions/thread-test/${localId}`),
       ).toEqual({
-        session: legacy(localId, { profile: "default" }),
+        session: legacy(localId, { backend: "local", profile: "default" }),
         lastUsed: createdAt,
         cleanupPending: false,
       });

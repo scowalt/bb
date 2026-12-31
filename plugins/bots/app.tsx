@@ -5,6 +5,7 @@ import {
   Threads,
   ThreadsView,
   Ui,
+  Workspace,
   type Client,
 } from "@get-bb/plugin";
 import { definePlugin, useObserve } from "@get-bb/plugin/app";
@@ -13,14 +14,19 @@ import {
   Bots,
   defaultCapabilities,
   generatedLook,
-  followUpLimit,
   learnedLimit,
   type BotCapabilities,
   type Changes,
   type Profile,
 } from "./src/contract.js";
 import { AppearanceEditor, Sprite } from "./src/appearance.js";
+import { Activity } from "./src/activity.js";
+import { ChatMessage, TypingBubble } from "./src/chat.js";
 import "./src/profile.css";
+
+function Shimmer() {
+  return <span className="bots-shimmer" aria-hidden="true" />;
+}
 
 function Glyph() {
   return (
@@ -83,13 +89,6 @@ const tools: {
   },
 ];
 
-function localTime(at: number) {
-  const date = new Date(at);
-  return new Date(at - date.getTimezoneOffset() * 60000)
-    .toISOString()
-    .slice(0, 16);
-}
-
 export function Preferences({
   value,
   onSave,
@@ -101,13 +100,7 @@ export function Preferences({
 }) {
   const id = useId();
   const [access, setAccess] = useState(value.capabilities);
-  const [enabled, setEnabled] = useState(!!value.schedule);
   const [learned, setLearned] = useState(value.learned);
-  const [goal, setGoal] = useState(value.goal);
-  const [plan, setPlan] = useState<boolean>();
-  const goalChanged = goal.trim() !== value.goal;
-  const planned = !!goal.trim() && (plan ?? (!goalChanged && !!value.followUp));
-  const originalTime = value.followUp ? localTime(value.followUp.at) : "";
   return (
     <form
       className="bots-fields"
@@ -119,37 +112,18 @@ export function Preferences({
         for (const key of ["persona", "memory"] as const) {
           if (text(key) !== value[key].trim()) changes[key] = text(key);
         }
-        for (const key of ["autoMemory", "quiet"] as const) {
-          if (form.has(key) !== value[key]) changes[key] = form.has(key);
+        if (form.has("autoMemory") !== value.autoMemory)
+          changes.autoMemory = form.has("autoMemory");
+        if (learned !== value.learned) {
+          changes.expectedLearned = value.learned;
+          changes.learned = learned.trim();
         }
-        if (learned !== value.learned) changes.learned = learned.trim();
-        if (goalChanged) changes.goal = goal.trim();
-        if (planned) {
-          const when = text("followUpTime");
-          const prompt = text("followUpPrompt");
-          const at =
-            value.followUp && when === originalTime
-              ? value.followUp.at
-              : new Date(when).getTime();
-          if (
-            goalChanged ||
-            at !== value.followUp?.at ||
-            prompt !== value.followUp.prompt
-          )
-            changes.followUp = { at, prompt };
-        } else if (value.followUp) changes.followUp = null;
         for (const { key } of tools) {
           const checked = access[key];
           if (checked !== value.capabilities[key]) {
             changes.capabilities ??= {};
             changes.capabilities[key] = checked;
           }
-        }
-        const schedule = enabled
-          ? { minutes: Number(text("minutes")), prompt: text("prompt") }
-          : null;
-        if (JSON.stringify(schedule) !== JSON.stringify(value.schedule)) {
-          changes.schedule = schedule;
         }
         void onSave(changes);
       }}
@@ -181,8 +155,9 @@ export function Preferences({
         Learn from conversations
       </label>
       <p>
-        Save short quotes from your messages as preferences without asking. You
-        can edit or clear them below.
+        {value.legacyLearned
+          ? "Pre-upgrade notes kept separately. Reconcile with USER.md before clearing."
+          : "Save preferences in USER.md and index decisions in MEMORY.md. Both load with Files and Shell enabled. Clearing learned notes only clears USER.md."}
       </p>
       <label>
         Learned notes
@@ -199,101 +174,6 @@ export function Preferences({
           Clear learned notes
         </button>
       )}
-      <fieldset className="bots-timing">
-        <legend>Scheduled work</legend>
-        <p>
-          Each check uses your model account.{" "}
-          {value.paused && "Paused until you resume."}
-        </p>
-        <label>
-          Ongoing goal
-          <textarea
-            name="goal"
-            value={goal}
-            onChange={(e) => setGoal(e.target.value)}
-            maxLength={2000}
-            placeholder="Watch for frost until harvest"
-          />
-        </label>
-        <p>
-          A goal lets the bot plan up to {followUpLimit} follow-ups, one at a
-          time. Changing or clearing the goal cancels its pending follow-up.
-        </p>
-        {goal.trim() && (
-          <>
-            <label>
-              <input
-                type="checkbox"
-                checked={planned}
-                onChange={(e) => setPlan(e.target.checked)}
-              />{" "}
-              One-time follow-up
-            </label>
-            {planned && (
-              <>
-                <label>
-                  Follow up at (local time)
-                  <input
-                    type="datetime-local"
-                    name="followUpTime"
-                    required
-                    defaultValue={originalTime}
-                  />
-                </label>
-                <p>Choose a time 5 minutes to 30 days from now.</p>
-                <label>
-                  Follow-up prompt
-                  <textarea
-                    name="followUpPrompt"
-                    maxLength={2000}
-                    required
-                    defaultValue={value.followUp?.prompt}
-                  />
-                </label>
-              </>
-            )}
-          </>
-        )}
-        <label>
-          <input
-            type="checkbox"
-            checked={enabled}
-            onChange={(e) => setEnabled(e.target.checked)}
-          />{" "}
-          Recurring check-in
-        </label>
-        {enabled && (
-          <>
-            <label>
-              Every (minutes)
-              <input
-                name="minutes"
-                type="number"
-                required
-                min={1}
-                max={525600}
-                defaultValue={value.schedule?.minutes ?? 60}
-              />
-            </label>
-            <label>
-              What to check
-              <textarea
-                name="prompt"
-                required
-                maxLength={2000}
-                defaultValue={value.schedule?.prompt}
-                placeholder="Check for new releases…"
-              />
-            </label>
-            <p>Changing the check starts a new interval.</p>
-          </>
-        )}
-        <label>
-          <input name="quiet" type="checkbox" defaultChecked={value.quiet} />{" "}
-          Quiet check-ins
-        </label>
-        <p>Turn off to see every scheduled check-in and follow-up.</p>
-      </fieldset>
       <fieldset className="bots-tools">
         <legend>Tool access</legend>
         {tools.some(({ key }) => !value.capabilities[key]) && (
@@ -307,7 +187,7 @@ export function Preferences({
         )}
         <p>
           Like bb harness, enabled tools can run without asking, including on
-          scheduled checks. Machine limits still apply. These switches select
+          scheduled runs. Machine limits still apply. These switches select
           tools, not a sandbox. For example, Shell can still read files when
           Files is off.
         </p>
@@ -340,79 +220,6 @@ export function Preferences({
   );
 }
 
-export function ScheduledWork({
-  value,
-  onSave,
-}: {
-  value: Profile;
-  onSave: (changes: Changes) => Promise<void>;
-}) {
-  return (
-    <>
-      {value.goal && (
-        <p>
-          <strong>Ongoing goal</strong>
-          <br />
-          {value.goal}
-          <br />
-          <small>Automatic follow-ups left: {value.followUpBudget}</small>
-        </p>
-      )}
-      {value.goal && !value.followUp && <p>No follow-up planned</p>}
-      {value.followUp && (
-        <>
-          <p>
-            <strong>
-              Follow-up · {new Date(value.followUp.at).toLocaleString()}
-            </strong>
-            <br />
-            {value.followUp.prompt}
-          </p>
-          <button onClick={() => void onSave({ followUp: null })}>
-            Cancel follow-up
-          </button>
-        </>
-      )}
-      {value.schedule && (
-        <p>
-          <strong>Every {value.schedule.minutes} min</strong>
-          <br />
-          {value.schedule.prompt}
-          {value.nextAt !== null && (
-            <>
-              <br />
-              Next · {new Date(value.nextAt).toLocaleString()}
-            </>
-          )}
-        </p>
-      )}
-      {value.lastAt !== null && (
-        <p>
-          {value.lastResult} · {new Date(value.lastAt).toLocaleString()}
-        </p>
-      )}
-      {value.goal || value.schedule || value.paused ? (
-        <>
-          <p>
-            {value.paused
-              ? value.followUp
-                ? "Paused · overdue follow-ups run on resume"
-                : "Paused"
-              : value.quiet
-                ? "Quiet check-ins"
-                : "All check-ins visible"}
-          </p>
-          <button onClick={() => void onSave({ paused: !value.paused })}>
-            {value.paused ? "Resume" : "Pause"} scheduled work
-          </button>{" "}
-        </>
-      ) : (
-        <p>No scheduled check-ins</p>
-      )}
-    </>
-  );
-}
-
 function ProfileSection({
   bots,
   threadId,
@@ -439,8 +246,31 @@ function ProfileSection({
     }
   }
   const value = snapshot.data;
+  const enabled = value
+    ? tools.filter(({ key }) => value.capabilities[key])
+    : [];
+  const allEnabled = enabled.length === tools.length;
   return (
-    <Ui.InfoSection label="Bot">
+    <Ui.InfoSection
+      label="Bot"
+      accessory={
+        value && !editing && allEnabled ? (
+          <span className="bots-access">· All tools enabled</span>
+        ) : null
+      }
+      trailing={
+        value && !editing && !archived ? (
+          <button
+            type="button"
+            className="bots-info-link"
+            disabled={saving}
+            onClick={() => setEditing(value)}
+          >
+            Edit bot
+          </button>
+        ) : null
+      }
+    >
       <fieldset className="bots-profile" disabled={saving || archived}>
         {value ? (
           editing ? (
@@ -455,41 +285,38 @@ function ProfileSection({
           ) : (
             <>
               {value.persona && (
-                <p>
-                  <strong>Instructions</strong>
-                  <br />
-                  {value.persona}
-                </p>
+                <details className="bots-learned">
+                  <summary>Instructions</summary>
+                  <p>{value.persona}</p>
+                </details>
               )}
               {value.memory && (
-                <p>
-                  <strong>Memory</strong>
-                  <br />
-                  {value.memory}
-                </p>
+                <details className="bots-learned">
+                  <summary>Memory</summary>
+                  <p>{value.memory}</p>
+                </details>
               )}
               {value.learned ? (
                 <details className="bots-learned">
                   <summary>
-                    Learned notes{!value.autoMemory && " · learning off"}
+                    {value.legacyLearned
+                      ? "Pre-upgrade notes"
+                      : "Learned notes"}
+                    {!value.autoMemory && " · learning off"}
                   </summary>
                   <p>{value.learned}</p>
                 </details>
               ) : (
                 !value.autoMemory && <p>Automatic learning off</p>
               )}
-              <p>
-                <strong>Tool access</strong>
-                <br />
-                {tools.every(({ key }) => value.capabilities[key])
-                  ? "All tools enabled"
-                  : tools
-                      .filter(({ key }) => value.capabilities[key])
-                      .map(({ name }) => name)
-                      .join(", ") || "None"}
-              </p>
-              <ScheduledWork value={value} onSave={save} />
-              <button onClick={() => setEditing(value)}>Edit bot</button>
+              {!allEnabled && (
+                <details className="bots-learned">
+                  <summary>
+                    Tool access · {enabled.length} of {tools.length} enabled
+                  </summary>
+                  <p>{enabled.map(({ name }) => name).join(", ") || "None"}</p>
+                </details>
+              )}
             </>
           )
         ) : snapshot.status === "error" ? (
@@ -504,20 +331,23 @@ function ProfileSection({
 }
 
 export default definePlugin({
-  inject: [Bots, Providers, Threads, Shell, ThreadsView, Ui],
+  inject: [Bots, Providers, Threads, Shell, ThreadsView, Ui, Workspace],
   apply(ctx) {
     function useBotProvider() {
       const { data } = useObserve(ctx.providers.observe());
       return data?.some((provider) => provider.id === "bb--bots") === true;
     }
     function useLook(threadId: string) {
-      const { data } = useObserve(ctx.bbBots.appearances());
+      const { data, status } = useObserve(ctx.bbBots.appearances());
+      if (!data && status !== "error") return null;
       return data?.[threadId] ?? generatedLook(threadId);
     }
     function Portrait({ threadId }: { threadId: string }) {
+      const look = useLook(threadId);
+      if (!look) return <Shimmer />;
       return (
         <Sprite
-          look={useLook(threadId)}
+          look={look}
           small
           phase={(threadId.charCodeAt(threadId.length - 1) % 35) / 10}
         />
@@ -527,6 +357,12 @@ export default definePlugin({
       const [open, setOpen] = useState(false);
       const look = useLook(threadId);
       const { data } = useObserve(ctx.threads.observe(threadId));
+      if (!look)
+        return (
+          <span className="bots-avatar">
+            <Shimmer />
+          </span>
+        );
       return (
         <>
           <button
@@ -535,10 +371,21 @@ export default definePlugin({
             aria-label="Edit bot appearance"
             title="Edit bot appearance"
             onClick={() => setOpen(true)}
+            onPointerMove={(event) => {
+              if (!look[3] || event.pointerType === "touch") return;
+              const face = event.currentTarget;
+              const { left, top, width, height } = face.getBoundingClientRect();
+              face.style.setProperty(
+                "--bots-x",
+                ((event.clientX - left) / width - 0.5) * 12 + "px",
+              );
+              face.style.setProperty(
+                "--bots-y",
+                ((event.clientY - top) / height - 0.5) * 10 + "px",
+              );
+            }}
           >
-            <span>
-              <Sprite look={look} small />
-            </span>
+            <Sprite look={look} small />
           </button>
           {open && (
             <AppearanceEditor
@@ -554,10 +401,19 @@ export default definePlugin({
         </>
       );
     }
-    ctx.shell.providerIcon.add({
+    function Waiting({ threadId }: { threadId: string }) {
+      const { data } = useObserve(ctx.bbBots.activity(threadId));
+      return <TypingBubble tasks={data} />;
+    }
+    ctx.shell.agentPresentation.add({
       providerId: "bb--bots",
-      providerKind: "agent",
-      activity: "compact",
+      activity: "hidden",
+      message: ChatMessage,
+      timelineFooter: function Indicator({ threadId, working }) {
+        return useBotProvider() && working ? (
+          <Waiting key={threadId} threadId={threadId} />
+        ) : null;
+      },
       icon: function BotIcon({ threadId, className }) {
         const enabled = useBotProvider();
         return (
@@ -569,6 +425,38 @@ export default definePlugin({
       threadHeader: function BotHeader({ threadId }) {
         return useBotProvider() ? <Header threadId={threadId} /> : null;
       },
+    });
+    function BotActivity({
+      threadId,
+      card = false,
+    }: {
+      threadId: string;
+      card?: boolean;
+    }) {
+      const { data } = useObserve(ctx.threads.observe(threadId));
+      return useBotProvider() && data?.providerId === "bb--bots" ? (
+        <Activity
+          key={threadId}
+          threadId={threadId}
+          bots={ctx.bbBots}
+          card={card}
+        />
+      ) : null;
+    }
+    ctx.threadsView.contextItem.add({
+      id: "activity",
+      title: "Activity",
+      group: THREAD_INFO_SECTION_GROUPS.related,
+      order: -10,
+      card: {
+        section: ({ threadId }) => <BotActivity threadId={threadId} card />,
+      },
+    });
+    ctx.threadsView.infoSection.add({
+      id: "activity",
+      group: THREAD_INFO_SECTION_GROUPS.related,
+      order: -10,
+      component: BotActivity,
     });
     ctx.threadsView.infoSection.add({
       id: "settings",

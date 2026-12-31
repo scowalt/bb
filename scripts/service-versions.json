@@ -28,24 +28,25 @@
     }
   },
   "bb--harness/agents": {
-    "version": "1.0",
+    "version": "1.1",
     "members": {
-      "createBridge": "local 38576924f34f"
+      "createBridge": "local 38576924f34f",
+      "runProgram": "local 38576924f34f"
     }
   },
   "browser-automation": {
     "version": "2.0",
     "members": {
-      "close": "method 67a60df60feb",
+      "close": "method 851154c90e83",
       "input": "method 1c56eadcabe5",
-      "list": "method 12524a9db1bc",
-      "open": "method 53ad90f697d1",
-      "openForThread": "method 8d63d79ff333",
+      "list": "method 889722288789",
+      "open": "method d6157da8e9e3",
+      "openForThread": "method 7579d4194449",
       "pages": "method 7e391dbe0d70",
-      "preview": "method cd231e38e4b4",
+      "preview": "method 374f657913a9",
       "run": "method d5eba0fc0f90",
       "screenshot": "method 2da58c830610",
-      "stop": "method 67a60df60feb"
+      "stop": "method 851154c90e83"
     }
   },
   "browser-automation/host": {
@@ -53,10 +54,27 @@
     "members": {
       "close": "method 1cdc45b90dc3",
       "input": "method 7529bcafe9cc",
-      "open": "method 3bac77a38f6b",
+      "open": "method e00834b0cdcf",
       "prepare": "method f187dd3a35d0",
       "preview": "method 77acefe6913e",
       "run": "method e2fb2f2f4cde"
+    }
+  },
+  "connect": {
+    "version": "1.0",
+    "members": {
+      "changed": "event b183adea2e7f",
+      "createDesktopSession": "method 4249e812b6c3",
+      "createMachineCode": "method 2981b1f2e88d",
+      "expose": "method 48aa008dd6d8",
+      "listAccountServers": "method 6d8a69e4cdde",
+      "listShares": "method 11fe0bc27fb6",
+      "lookupMachineCode": "method cfa97028261f",
+      "revokeMachine": "method 435e01c4ee65",
+      "setRemoteAccess": "method 9632de1f6437",
+      "status": "method b183adea2e7f",
+      "unexpose": "method d1f6001db421",
+      "unexposeAll": "method f667e93a877a"
     }
   },
   "bb--git/host": {
@@ -115,6 +133,12 @@
       "upstream": "method 8461fa03a6c1",
       "urlViews": "method f32237c1a4ae",
       "views": "method 263071f7229d"
+    }
+  },
+  "bb--mcp": {
+    "version": "1.0",
+    "members": {
+      "connection": "method dd566f38af55"
     }
   },
   "provider-retry": {

@@ -47,9 +47,11 @@ it("puts each entry where bb looks for it", async () => {
       providerKind: "machine",
       icon: component,
     });
-    shell.providerIcon.add({
+    shell.agentPresentation.add({
       providerId: "demo",
-      providerKind: "agent",
+      threadHeader: component,
+      message: component,
+      timelineFooter: component,
       activity: "compact",
       icon: component,
     });
@@ -84,12 +86,55 @@ it("puts each entry where bb looks for it", async () => {
   expect(app.messageMetadata[0]?.placement).toBe("actionRow");
   expect(app.providerIcons).toEqual([
     { providerId: "demo", providerKind: "machine", icon: component },
-    { providerId: "demo", providerKind: "agent", icon: component },
+    {
+      providerId: "demo",
+      providerKind: "agent",
+      icon: component,
+      threadHeader: component,
+      message: component,
+      timelineFooter: component,
+      activity: "compact",
+    },
   ]);
-  expect(addedTo(app, Shell, "providerIcon")[1]?.activity).toBe("compact");
+  expect(addedTo(app, Shell, "agentPresentation")[0]?.activity).toBe("compact");
   expect(app.threadContextItems).toMatchObject([
     { id: "sample", group: "notes", banner: { summary: component } },
   ]);
+});
+
+it("lets an agent hide routine activity and render a working footer", async () => {
+  const app = await load(({ shell }) => {
+    shell.agentPresentation.add({
+      providerId: "chat",
+      icon: component,
+      activity: "hidden",
+      timelineFooter: ({ working }) => (working ? <span>Waiting</span> : null),
+    });
+  });
+  expect(app.providerIcons[0]).toMatchObject({
+    activity: "hidden",
+    timelineFooter: expect.any(Function),
+  });
+});
+
+it("keeps an older agent icon registration working and rejects invalid activity", async () => {
+  const previous = {
+    providerId: "demo",
+    providerKind: "agent",
+    icon: component,
+    threadHeader: component,
+    activity: "compact",
+  } as const;
+  const app = await load(({ shell }) => shell.providerIcon.add(previous));
+  expect(app.providerIcons).toEqual([previous]);
+  const invalid = { providerId: "demo", icon: component, activity: "verbose" };
+  await expect(
+    load(({ shell }) =>
+      Reflect.apply(shell.agentPresentation.add, shell.agentPresentation, [
+        invalid,
+      ]),
+    ),
+  ).rejects.toThrow(/compact/);
 });
 
 it("gives bb the fields of a page, a tab and a settings section that it reads", async () => {

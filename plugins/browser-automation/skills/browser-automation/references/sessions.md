@@ -2,12 +2,35 @@
 
 ## Contents
 
+- Chrome approval
 - Limits and timeouts
 - Expiry
 - Stop, close, and failures
 - Tabs and the live view
 - Fetch an image from another machine
 - Runtime install
+
+## Chrome approval
+
+Use this only with the user's permission on that machine. They enable remote
+debugging themselves in Chrome at `chrome://inspect/#remote-debugging`.
+Ask for the displayed port, not a URL or token. Never scan ports, change flags,
+copy cookies, or request another sign-in. Machine admin access is required.
+
+```sh
+bb browser-automation open --backend chrome --machine <host> --port <number> --json
+```
+
+Tell them to click **Allow** in the intended Chrome when prompted (60 seconds).
+If denied, disconnected, or unavailable, stop and coordinate before retrying.
+Don't try another endpoint or backend.
+
+`browser.getPage("main")` uses a new background window in the running profile.
+It shares that profile's site state. Only pages created through the session
+are available, not existing tabs or popups. Stay on the requested site; don't
+read unrelated tabs or profile data. There is no preview.
+`stop`, `close` and expiry disconnect without closing Chrome or its pages.
+Close the BB session promptly and remind the user they can turn debugging off.
 
 ## Limits and timeouts
 
@@ -28,6 +51,8 @@ and finish, up to eight hours from creation. The full-size viewer and the user's
 input in it extend it too. `list` and thumbnail previews do not. An active script
 counts as in use, but the eight-hour deadline still stops it.
 
+Approved Chrome sessions end at most 30 minutes after creation.
+
 ## Stop, close, and failures
 
 - `stop` cancels running and queued work. Cancelling a run or hitting its timeout
@@ -35,7 +60,7 @@ counts as in use, but the eight-hour deadline still stops it.
 - `close` on a temporary session also closes its Chrome. On a profile session it
   closes only the named pages the session opened: the browser keeps running for
   other sessions on that profile, and the last one to close saves its tabs and
-  cookies.
+  cookies. On an approved Chrome session it only disconnects.
 - With `--json`, a failure prints
   `{"ok":false,"error":{"code","message","hint"}}` on stdout.
   `session_unavailable` means the session stopped, expired, or was cancelled or
@@ -75,5 +100,6 @@ browser's machine.
 The first `open` on a machine installs the pinned `dev-browser` npm release into
 the plugin's own storage there and verifies its provenance and digest. It needs
 npm, network access, and Chrome, and can take a minute. Later opens work
-offline. Chrome runs with `--no-sandbox`, which disables its sandbox. The plugin
+offline. The remote browser runs with `--no-sandbox`, which disables its sandbox;
+attaching to approved Chrome doesn't change that browser's flags. The plugin
 README documents the pin and Chrome setup.
