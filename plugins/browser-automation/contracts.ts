@@ -234,7 +234,7 @@ export const BrowserAutomation = defineService(
       alias: "close",
     }),
   },
-  { version: "1.2" },
+  { version: "2.0" },
 );
 export const runtimeStateSchema = z.discriminatedUnion("status", [
   z
@@ -303,5 +303,5 @@ export const BrowserHost = defineService(
       output: z.null(),
     }),
   },
-  { on: "host", version: "1.2" },
+  { on: "host", version: "2.0" },
 );
