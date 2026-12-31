@@ -34,25 +34,28 @@
     }
   },
   "browser-automation": {
-    "version": "1.0",
+    "version": "2.0",
     "members": {
-      "close": "method c1e71e5e5773",
-      "list": "method 15acfec67274",
-      "open": "method 0f3d5dd35dc2",
+      "close": "method 67a60df60feb",
+      "input": "method 1c56eadcabe5",
+      "list": "method 12524a9db1bc",
+      "open": "method 53ad90f697d1",
+      "openForThread": "method 8d63d79ff333",
       "pages": "method 7e391dbe0d70",
-      "preview": "method ab71f1998835",
+      "preview": "method cd231e38e4b4",
       "run": "method d5eba0fc0f90",
       "screenshot": "method 2da58c830610",
-      "stop": "method c1e71e5e5773"
+      "stop": "method 67a60df60feb"
     }
   },
   "browser-automation/host": {
-    "version": "1.0",
+    "version": "2.0",
     "members": {
       "close": "method 1cdc45b90dc3",
-      "open": "method d8942eaa4cac",
+      "input": "method 7529bcafe9cc",
+      "open": "method 3bac77a38f6b",
       "prepare": "method f187dd3a35d0",
-      "preview": "method 90f048f6f00c",
+      "preview": "method 77acefe6913e",
       "run": "method e2fb2f2f4cde"
     }
   },

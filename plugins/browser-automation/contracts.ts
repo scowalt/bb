@@ -157,68 +157,72 @@ export const listSchema = z.object({ threadId: idSchema }).strict();
 export const sessionsSchema = z.array(sessionSchema).max(64);
 const watching = { access: { thread: "viewer" } } as const;
 const using = { access: { thread: "editor" } } as const;
-export const BrowserAutomation = defineService("browser-automation", {
-  open: method({
-    ...using,
-    input: openSchema,
-    output: sessionSchema,
-    alias: "open",
-  }),
-  list: method({
-    ...watching,
-    input: listSchema,
-    output: sessionsSchema,
-    alias: "list",
-  }),
-  run: method({
-    ...using,
-    input: runSchema,
-    output: outputSchema,
-    alias: "run",
-  }),
-  pages: method({
-    ...using,
-    input: ownedSchema,
-    output: outputSchema,
-    alias: "pages",
-  }),
-  screenshot: method({
-    ...using,
-    input: screenshotSchema,
-    output: outputSchema,
-    alias: "screenshot",
-  }),
-  preview: method({
-    ...watching,
-    input: previewSchema,
-    output: previewOutputSchema,
-    alias: "preview",
-  }),
-  input: method({
-    ...using,
-    input: inputSchema,
-    output: z.null(),
-    alias: "input",
-  }),
-  openForThread: method({
-    ...using,
-    input: z.object({ threadId: idSchema }).strict(),
-    output: sessionSchema,
-    alias: "openForThread",
-  }),
-  stop: method({
-    ...using,
-    input: ownedSchema,
-    output: sessionSchema,
-    alias: "stop",
-  }),
-  close: method({
-    ...using,
-    input: ownedSchema,
-    output: sessionSchema,
-    alias: "close",
-  }),
-});
+export const BrowserAutomation = defineService(
+  "browser-automation",
+  {
+    open: method({
+      ...using,
+      input: openSchema,
+      output: sessionSchema,
+      alias: "open",
+    }),
+    list: method({
+      ...watching,
+      input: listSchema,
+      output: sessionsSchema,
+      alias: "list",
+    }),
+    run: method({
+      ...using,
+      input: runSchema,
+      output: outputSchema,
+      alias: "run",
+    }),
+    pages: method({
+      ...using,
+      input: ownedSchema,
+      output: outputSchema,
+      alias: "pages",
+    }),
+    screenshot: method({
+      ...using,
+      input: screenshotSchema,
+      output: outputSchema,
+      alias: "screenshot",
+    }),
+    preview: method({
+      ...watching,
+      input: previewSchema,
+      output: previewOutputSchema,
+      alias: "preview",
+    }),
+    input: method({
+      ...using,
+      input: inputSchema,
+      output: z.null(),
+      alias: "input",
+    }),
+    openForThread: method({
+      ...using,
+      input: z.object({ threadId: idSchema }).strict(),
+      output: sessionSchema,
+      alias: "openForThread",
+    }),
+    stop: method({
+      ...using,
+      input: ownedSchema,
+      output: sessionSchema,
+      alias: "stop",
+    }),
+    close: method({
+      ...using,
+      input: ownedSchema,
+      output: sessionSchema,
+      alias: "close",
+    }),
+  },
+  { version: "2.0" },
+);
 export const runtimeStateSchema = z.discriminatedUnion("status", [
   z
     .object({
@@ -280,5 +284,5 @@ export const BrowserHost = defineService(
       output: z.null(),
     }),
   },
-  { on: "host" },
+  { on: "host", version: "2.0" },
 );
