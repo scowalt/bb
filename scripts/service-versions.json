@@ -45,7 +45,7 @@
     }
   },
   "browser-automation": {
-    "version": "1.2",
+    "version": "2.0",
     "members": {
       "close": "method 851154c90e83",
       "input": "method 1c56eadcabe5",
@@ -60,7 +60,7 @@
     }
   },
   "browser-automation/host": {
-    "version": "1.2",
+    "version": "2.0",
     "members": {
       "close": "method 1cdc45b90dc3",
       "input": "method 7529bcafe9cc",
