@@ -1120,7 +1120,7 @@ eligible and bb's own notices. If the provider declares
 during a turn whose level the chooser picked. The next message on the thread brings
 that answer along if it joins the turn and names no level, and never waits for
 it. An answer about an earlier message is dropped.
-It also asks when it shows the level the next turn would use: the default
+It also asks when you unpin a level or preview the next turn: the default
 execution options of a thread, and the level a fork copies. It does not ask for
 a thread's first message, a message that joins a running turn, a message that
 has to wait for the running turn, a retry, or compaction.
@@ -1129,8 +1129,10 @@ The request has the thread, project, machine, provider, model, the level the
 turn would run at, and `source`. `source` is `explicit` when the message or the
 thread's reasoning level override names the level. It is `chooser` when the
 asking plugin's chooser picked the level, for the new thread or for an earlier
-turn, and nobody has named one since. It is null for any other level, such as
-one that carries over from a turn no chooser picked for.
+turn, and nobody has named one since. It is also `chooser` when a user asks
+this plugin to take over with `bb thread update <id> --unpin-reasoning-level`.
+It is null for any other level, such as one inherited from a turn without a
+chooser.
 
 Core keeps that record itself, as `reasoningLevelChosenBy` in the `execution`
 of each turn request event: the id of the plugin whose chooser picked the
@@ -1145,9 +1147,16 @@ no turn request, so a level named on it becomes the thread's override if the
 thread was following a chooser. The default execution options of a thread, and
 `bb thread show --json`, show `reasoningLevelChosenBy` while it holds.
 
-A returned level replaces the level of that turn and is what the turn request
-event records, with the plugin's id, also when it equals the current level. It
-never changes the thread's reasoning level override. `null`, a throw, more than
+`sdk.threads.update({ threadId, unpinReasoningLevel: true })` asks the chooser
+before it clears the override. A chooser that returns `null` when the level
+already matches can receive a second preview with another supported level.
+If no plugin chooses a level, the update fails and leaves the setting alone.
+Sending `reasoningLevel: null` only clears the override. It does not ask a
+plugin to take over.
+
+On dispatch, the turn request records the returned level and the plugin's id,
+even when the level stays the same. Dispatch never changes the thread's
+reasoning level override. `null`, a throw, more than
 3 seconds, or a malformed choice leaves the level as it was. So does a standard
 level the provider does not list; core accepts any other string, as it does for
 a message. The server holds at most one chooser, apart from the new-thread one:

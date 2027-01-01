@@ -7,6 +7,7 @@ import {
   getOwnerUserId,
   getThread,
   listQueuedThreadMessages,
+  setDisabledProviderIds,
   setQueuedThreadMessageGroupBoundary,
   setThreadExecutionOverride,
 } from "@bb/db";
@@ -33,6 +34,7 @@ import {
   type PluginHookInvocation,
   type PluginHookRegistration,
 } from "../../src/services/plugins/plugin-hook-registry.js";
+import { runRunningTurnReasoningLevelSweep } from "../../src/services/system/periodic-sweeps.js";
 import type { ThreadCreateServiceRequestInput } from "../../src/services/threads/thread-create-request.js";
 import { queueParentSystemMessage } from "../../src/services/threads/parent-system-messages.js";
 import { runQueuedMessageDispatch } from "../../src/services/threads/queued-message-dispatch.js";
@@ -374,11 +376,13 @@ function answerHost(harness: TestAppHarness, workspace: Workspace): void {
 async function seedFollowingThread(
   harness: TestAppHarness,
   name: string,
+  providerId = "codex",
 ): Promise<Workspace & { threadId: string }> {
   const workspace = seedWorkspace(harness, name);
   const { id: threadId } = seedThread(harness.deps, {
     environmentId: workspace.environment.id,
     projectId: workspace.project.id,
+    providerId,
     status: "idle",
   });
   seedThreadRuntimeState(harness.deps, {
@@ -1088,6 +1092,172 @@ async function startCreatedThread(
   finishTurn(harness, threadId);
 }
 
+describe("unpinning a thread's reasoning level", () => {
+  function unpin(harness: TestAppHarness, threadId: string) {
+    return request(harness, "PATCH", `/threads/${threadId}`, {
+      unpinReasoningLevel: true,
+    });
+  }
+
+  it.each(["spawn", "message", "update"])(
+    "follows the chooser again after turns pinned by %s",
+    async (pin) => {
+      await withTestHarness(async (harness) => {
+        const { project, environment } = seedWorkspace(harness, pin);
+        const { id } = await createThreadFromRequest(harness.deps, {
+          createdByUserId: getOwnerUserId(harness.db),
+          projectId: project.id,
+          environment: { type: "reuse", environmentId: environment.id },
+          providerId: "codex",
+          model: "gpt-5",
+          ...(pin === "spawn" ? { reasoningLevel: "low" } : {}),
+          input: textInput("Start"),
+          origin: "app",
+          startedOnBehalfOf: null,
+        });
+        await startCreatedThread(harness, id);
+        installAutopilot("high");
+        if (pin === "update") {
+          setDisabledProviderIds(
+            harness.db,
+            harness.deps.providerRegistry
+              .list()
+              .map(({ info }) => info.id)
+              .filter((id) => id !== "codex"),
+          );
+          await request(harness, "PATCH", `/threads/${id}`, {
+            model: "test-provider-default",
+            reasoningLevel: "low",
+          });
+        }
+        await send(
+          harness,
+          id,
+          pin === "message" ? { reasoningLevel: "low" } : {},
+        );
+        finishTurn(harness, id);
+        const pinned = recordedLevels(harness, id);
+        expect(pinned.at(-1)).toEqual(["low", null]);
+
+        await unpin(harness, id);
+
+        expect(recordedLevels(harness, id)).toEqual(pinned);
+        setPluginExecutionChooserBridge(undefined);
+        await expect(defaults(harness, id)).resolves.toMatchObject({
+          model: pin === "update" ? "test-provider-default" : "gpt-5",
+          reasoningLevel: "high",
+          reasoningLevelChosenBy: AUTOPILOT,
+        });
+        expect(await nextTurn(harness, id)).toEqual(FOLLOWS);
+        finishTurn(harness, id);
+        await send(harness, id, { reasoningLevel: "medium" });
+        finishTurn(harness, id);
+        expect(await nextTurn(harness, id)).toEqual(staysAt("medium"));
+      });
+    },
+  );
+
+  it("recognizes a chooser that proposes the current level only when it would change", async () => {
+    await withTestHarness(async (harness) => {
+      const { threadId } = await seedFollowingThread(harness, "same-level");
+      installAutopilot("high");
+      await send(harness, threadId, { reasoningLevel: "low" });
+      finishTurn(harness, threadId);
+      installChoosers({
+        turn: ({ reasoningLevel, source }) =>
+          source === "chooser" && reasoningLevel !== "low"
+            ? { reasoningLevel: "low", reason: "weekly pace" }
+            : null,
+      });
+
+      await unpin(harness, threadId);
+      await send(harness, threadId);
+      expect(recordedLevels(harness, threadId).at(-1)).toEqual([
+        "low",
+        AUTOPILOT,
+      ]);
+      finishTurn(harness, threadId);
+      expect(await nextTurn(harness, threadId)).toEqual(FOLLOWS);
+    });
+  });
+
+  it.each<{ name: string; turn?: TurnReasoningLevelChooser }>([
+    { name: "is absent" },
+    { name: "declines", turn: () => null },
+    {
+      name: "only chooses a different level for a different fallback",
+      turn: ({ reasoningLevel }) =>
+        reasoningLevel === "low"
+          ? null
+          : { reasoningLevel: "high", reason: "unrelated" },
+    },
+    {
+      name: "returns an unsupported level",
+      turn: () => ({ reasoningLevel: "ultracode", reason: "unsupported" }),
+    },
+    {
+      name: "throws",
+      turn: () => {
+        throw new Error("no budget data");
+      },
+    },
+  ])("keeps the pin when the chooser $name", async ({ turn }) => {
+    await withTestHarness(async (harness) => {
+      const { threadId } = await seedFollowingThread(harness, "refused");
+      setThreadExecutionOverride(harness.db, {
+        threadId,
+        reasoningLevelOverride: "low",
+      });
+      installChoosers(turn === undefined ? {} : { turn });
+      await expect(unpin(harness, threadId)).rejects.toThrow(
+        /409:.*(chooser|did not choose)/i,
+      );
+      expect(await nextTurn(harness, threadId)).toEqual(
+        staysAt("low", "explicit"),
+      );
+    });
+  });
+
+  it("does not clear a newer pin while the chooser is deciding", async () => {
+    await withTestHarness(async (harness) => {
+      const { threadId } = await seedFollowingThread(harness, "concurrent");
+      installChoosers({
+        turn: () => {
+          setThreadExecutionOverride(harness.db, {
+            threadId,
+            reasoningLevelOverride: "low",
+          });
+          return { reasoningLevel: "medium", reason: "weekly pace" };
+        },
+      });
+      await expect(unpin(harness, threadId)).rejects.toThrow(/409:.*changed/i);
+      expect(await nextTurn(harness, threadId)).toEqual(
+        staysAt("low", "explicit"),
+      );
+    });
+  });
+
+  it("keeps a running turn at its level when unnamed messages join it", async () => {
+    await withTestHarness(async (harness) => {
+      const { threadId } = await seedFollowingThread(harness, "active", "pi");
+      installAutopilot("high");
+      await send(harness, threadId, { reasoningLevel: "low" });
+      startTurn(harness, threadId);
+      await unpin(harness, threadId);
+      await send(harness, threadId);
+      await runRunningTurnReasoningLevelSweep(harness.deps);
+      await send(harness, threadId);
+      expect(
+        recordedLevels(harness, threadId)
+          .slice(-2)
+          .map(([level]) => level),
+      ).toEqual(["low", "low"]);
+      finishTurn(harness, threadId);
+      expect(await nextTurn(harness, threadId)).toEqual(FOLLOWS);
+    });
+  });
+});
+
 describe("a thread whose first level the new-thread chooser picked", () => {
   type SpawnOverrides = Partial<
     Omit<ThreadCreateServiceRequestInput, "environment" | "projectId">
@@ -1225,6 +1395,44 @@ describe("a thread whose first level the new-thread chooser picked", () => {
       expect(await nextTurn(harness, threadId)).toEqual(next);
     });
   });
+
+  it.each([false, true])(
+    "unpins a scheduled spawn until a later explicit edit (edited: %s)",
+    async (edited) => {
+      await withTestHarness(async (harness) => {
+        const workspace = seedWorkspace(harness, "unpin-pending");
+        const { id } = await spawn(harness, workspace, {
+          ...LATER,
+          providerId: "codex",
+          model: "gpt-5",
+          reasoningLevel: "low",
+        });
+        const requests = installAutopilot("high");
+        await request(harness, "PATCH", `/threads/${id}`, {
+          unpinReasoningLevel: true,
+        });
+        expect(requests[0]).toMatchObject({
+          source: "chooser",
+          hostId: workspace.host.id,
+        });
+        await expect(defaults(harness, id)).resolves.toMatchObject({
+          reasoningLevel: "high",
+          reasoningLevelChosenBy: AUTOPILOT,
+        });
+        if (edited) {
+          await editQueuedMessage(harness, id, { reasoningLevel: "high" });
+        }
+        await reachScheduledTimes(harness);
+        expect(recordedLevels(harness, id)).toEqual([
+          ["high", edited ? null : AUTOPILOT],
+        ]);
+        await startCreatedThread(harness, id);
+        expect(await nextTurn(harness, id)).toEqual(
+          edited ? staysAt("high") : FOLLOWS,
+        );
+      });
+    },
+  );
 
   it("shows the pick, and hides it once someone names a level, while the first message waits", async () => {
     await withTestHarness(async (harness) => {
@@ -1489,6 +1697,41 @@ async function writeAutopilotPlugin(dir: string): Promise<string> {
 }
 
 describe("a thread whose agent runs in the bb server", () => {
+  it("unpins a scheduled first message without a host startup record", async () => {
+    const harness = await createTestAppHarness({
+      seedFirstPartyProviders: false,
+    });
+    try {
+      await harness.pluginService.installPath(
+        fileURLToPath(
+          new URL("../fixtures/plugins/bb-plugin-echo-server", import.meta.url),
+        ),
+      );
+      const { id } = await createServerPlacedThread(
+        harness,
+        "echo-server-placed",
+        "Later",
+        {
+          reasoningLevel: "soft",
+          sendAt: Date.now() + HOUR_MS,
+        },
+      );
+      installAutopilot("loud");
+      await request(harness, "PATCH", `/threads/${id}`, {
+        unpinReasoningLevel: true,
+      });
+      await expect(defaults(harness, id)).resolves.toMatchObject({
+        reasoningLevel: "loud",
+        reasoningLevelChosenBy: AUTOPILOT,
+      });
+      await reachScheduledTimes(harness);
+      await waitForStatus(harness, id, "idle");
+      expect(recordedLevels(harness, id)).toEqual([["loud", AUTOPILOT]]);
+    } finally {
+      await harness.cleanup();
+    }
+  });
+
   it("follows an installed plugin, also while the plugin is off, until someone names a level", async () => {
     const harness = await createTestAppHarness({
       seedFirstPartyProviders: false,

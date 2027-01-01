@@ -5,10 +5,11 @@ import {
   type PermissionMode,
   type ReasoningLevel,
   type ServiceTier,
-  type ThreadParentNotifications,
-  type ThreadVisibility,
 } from "@bb/domain";
-import { threadEnvironmentUnavailableApiErrorSchema } from "@bb/server-contract";
+import {
+  threadEnvironmentUnavailableApiErrorSchema,
+  type UpdateThreadRequest,
+} from "@bb/server-contract";
 import { action, CliExitError } from "../../action.js";
 import { createCliBbSdk } from "../../client.js";
 import { outputJson, reportOperation } from "../../command-result.js";
@@ -55,6 +56,7 @@ interface ThreadUpdateCommandOptions {
   clearSection?: boolean;
   model?: string;
   reasoningLevel?: string;
+  unpinReasoningLevel?: boolean;
   visibility?: string;
   parentNotifications?: string;
 }
@@ -148,16 +150,6 @@ type PostThreadMessageResult = ThreadSendResult & {
   mode: ThreadTellDeliveryMode;
 };
 
-interface ThreadUpdateBody {
-  title?: string;
-  sectionId?: string | null;
-  parentThreadId?: string | null;
-  model?: string;
-  reasoningLevel?: ReasoningLevel;
-  visibility?: ThreadVisibility;
-  parentNotifications?: ThreadParentNotifications;
-}
-
 export function registerActionsCommands(
   parent: Command,
   getUrl: () => string,
@@ -180,6 +172,10 @@ export function registerActionsCommands(
       "--reasoning-level <level>",
       "Set the sticky reasoning level applied on the thread's next turn: low, medium, high, xhigh, max (provider-dependent)",
     )
+    .option(
+      "--unpin-reasoning-level",
+      "Let plugins choose the reasoning level again starting next turn. Use separately from other changes.",
+    )
     .option("--visibility <visibility>", "Thread visibility: visible or hidden")
     .option("--parent-notifications <value>", PARENT_NOTIFICATIONS_HELP)
     .action(
@@ -201,28 +197,11 @@ export function registerActionsCommands(
           const parentNotifications = parseParentNotifications(
             opts.parentNotifications,
           );
-          if (
-            !opts.parentThread &&
-            !opts.clearParentThread &&
-            !opts.section &&
-            !opts.clearSection &&
-            !opts.title &&
-            !opts.model &&
-            !reasoningLevel &&
-            !visibility &&
-            !parentNotifications
-          ) {
-            throw new Error(
-              "No changes requested. Provide --title, --parent-thread, --clear-parent-thread, --section, --clear-section, --model, --reasoning-level, --visibility, or --parent-notifications.",
-            );
-          }
-
-          const threadId = requireThreadIdOrSelf(id, opts);
           const parentThreadId = resolveExplicitIdFlag({
             flagName: "--parent-thread",
             value: opts.parentThread,
           });
-          const body: ThreadUpdateBody = {};
+          const body: UpdateThreadRequest = {};
           if (opts.title) {
             body.title = opts.title;
           }
@@ -251,7 +230,20 @@ export function registerActionsCommands(
           if (parentNotifications) {
             body.parentNotifications = parentNotifications;
           }
+          if (opts.unpinReasoningLevel) {
+            if (Object.keys(body).length > 0) {
+              throw new Error(
+                "Use --unpin-reasoning-level separately from other thread changes.",
+              );
+            }
+            body.unpinReasoningLevel = true;
+          } else if (Object.keys(body).length === 0) {
+            throw new Error(
+              "No changes requested. Provide --title, --parent-thread, --clear-parent-thread, --section, --clear-section, --model, --reasoning-level, --unpin-reasoning-level, --visibility, or --parent-notifications.",
+            );
+          }
 
+          const threadId = requireThreadIdOrSelf(id, opts);
           const sdk = createCliBbSdk(getUrl());
           const thread = await sdk.threads.update({ threadId, ...body });
           if (outputJson(opts, thread)) return;
@@ -276,6 +268,11 @@ export function registerActionsCommands(
           }
           if (reasoningLevel) {
             console.log(`Reasoning level: ${reasoningLevel}`);
+          }
+          if (opts.unpinReasoningLevel) {
+            console.log(
+              "Reasoning level unpinned. Plugins can choose it starting next turn.",
+            );
           }
           if (visibility) {
             console.log(`Visibility: ${visibility}`);

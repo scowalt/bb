@@ -75,6 +75,7 @@ Ownership:
     --clear-section                        Remove section assignment
     --model <model>                        Set the sticky model for the next and later turns
     --reasoning-level <level>              Set the sticky reasoning level (provider-dependent)
+    --unpin-reasoning-level                Let plugins choose the level again starting next turn
     --visibility <visibility>              Set visible or hidden
     --parent-notifications <value>         Set auto, stuck, or off (applies to later outcomes)
 
@@ -90,6 +91,10 @@ Ownership:
   Model and reasoning updates stay within the thread's current provider. BB
   validates them against that provider's current model catalog, applies them on
   the next turn, and keeps using them on later turns until changed.
+
+  Run `bb thread update [id] --unpin-reasoning-level` separately from other
+  changes. It keeps the model and leaves any turn in progress alone. A plugin
+  such as Usage Pace can choose the reasoning level when the next turn starts.
 
   bb thread regenerate-title [id]          Replace the title with a generated one
     --self                                 Target current thread
