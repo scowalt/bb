@@ -132,7 +132,7 @@ describe("bb thread show command output", () => {
       expect.arrayContaining([
         "  Provider: claude-code",
         "  Model: claude-haiku-5-5",
-        "  Reasoning level: low",
+        "  Reasoning level (next turn): low",
       ]),
     );
 
