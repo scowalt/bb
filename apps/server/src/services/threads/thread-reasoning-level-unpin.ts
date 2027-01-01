@@ -1,11 +1,13 @@
 import {
   getLastStoredTurnRequestEvent,
   getThread,
+  getThreadStartupContext,
   listLatestThreadStateEventRowsByKinds,
   noopNotifier,
   setThreadExecutionOverride,
   setThreadStartupContext,
   updateQueuedThreadMessage,
+  type DbQueryConnection,
   type DbTransaction,
   type QueuedThreadMessageRow,
   type ThreadExecutionOverride,
@@ -19,7 +21,6 @@ import {
 import { z } from "zod";
 import { ApiError } from "../../errors.js";
 import type { AppDeps } from "../../types.js";
-import { readPendingThreadStartContext } from "./dispatch-attempt.js";
 import { decodeStoredEventRowCached } from "./stored-event-decode-cache.js";
 import { appendThreadEvent } from "./thread-events.js";
 
@@ -29,6 +30,21 @@ const choiceSchema = z.object({
   reasoningLevel: reasoningLevelSchema,
 });
 type Choice = z.infer<typeof choiceSchema>;
+
+const startupChoiceSchema = z.looseObject({
+  kind: z.enum(["pending", "server-placed"]),
+  chosenReasoningLevel: choiceSchema.optional(),
+});
+
+export function readStartupChoiceContext(
+  db: DbQueryConnection,
+  threadId: string,
+) {
+  const stored = getThreadStartupContext(db, threadId);
+  return startupChoiceSchema.safeParse(
+    stored === null ? { kind: "server-placed" } : JSON.parse(stored),
+  ).data;
+}
 
 export function readUnpinnedReasoningLevel(
   deps: Pick<AppDeps, "db">,
@@ -99,8 +115,8 @@ export function saveUnpinnedReasoningLevel(
   if (queuedStart === null) changed();
   deps.db.transaction(
     (tx) => {
-      const context = readPendingThreadStartContext(deps, threadId);
-      if (context === null) changed();
+      const context = readStartupChoiceContext(tx, threadId);
+      if (context === undefined) changed();
       clearPin(tx);
       const result = updateQueuedThreadMessage(deps.db, noopNotifier, {
         id: queuedStart.id,
@@ -123,7 +139,6 @@ export function saveUnpinnedReasoningLevel(
       setThreadStartupContext(tx, {
         threadId,
         startupContext: JSON.stringify({
-          kind: "pending",
           ...context,
           chosenReasoningLevel: choice,
         }),

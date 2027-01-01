@@ -1697,6 +1697,41 @@ async function writeAutopilotPlugin(dir: string): Promise<string> {
 }
 
 describe("a thread whose agent runs in the bb server", () => {
+  it("unpins a scheduled first message without a host startup record", async () => {
+    const harness = await createTestAppHarness({
+      seedFirstPartyProviders: false,
+    });
+    try {
+      await harness.pluginService.installPath(
+        fileURLToPath(
+          new URL("../fixtures/plugins/bb-plugin-echo-server", import.meta.url),
+        ),
+      );
+      const { id } = await createServerPlacedThread(
+        harness,
+        "echo-server-placed",
+        "Later",
+        {
+          reasoningLevel: "soft",
+          sendAt: Date.now() + HOUR_MS,
+        },
+      );
+      installAutopilot("loud");
+      await request(harness, "PATCH", `/threads/${id}`, {
+        unpinReasoningLevel: true,
+      });
+      await expect(defaults(harness, id)).resolves.toMatchObject({
+        reasoningLevel: "loud",
+        reasoningLevelChosenBy: AUTOPILOT,
+      });
+      await reachScheduledTimes(harness);
+      await waitForStatus(harness, id, "idle");
+      expect(recordedLevels(harness, id)).toEqual([["loud", AUTOPILOT]]);
+    } finally {
+      await harness.cleanup();
+    }
+  });
+
   it("follows an installed plugin, also while the plugin is off, until someone names a level", async () => {
     const harness = await createTestAppHarness({
       seedFirstPartyProviders: false,

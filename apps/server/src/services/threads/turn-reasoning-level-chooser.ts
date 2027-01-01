@@ -30,14 +30,12 @@ import {
   askExecutionChooser,
   pluginExecutionChooserBridge,
 } from "../plugins/plugin-execution-chooser.js";
-import {
-  readPendingThreadStartContext,
-  threadTargetHostId,
-} from "./dispatch-attempt.js";
+import { threadTargetHostId } from "./dispatch-attempt.js";
 import { buildExecutionOptions } from "./thread-commands.js";
 import { parseStoredTurnRequestEvent } from "./thread-events.js";
 import { getSupportedReasoningLevelsForProvider } from "./thread-reasoning-policy.js";
 import {
+  readStartupChoiceContext,
   readUnpinnedReasoningLevel,
   saveUnpinnedReasoningLevel,
 } from "./thread-reasoning-level-unpin.js";
@@ -96,8 +94,8 @@ export function carriedReasoningLevel(
     return { reasoningLevel, chosenBy: null };
   }
   if (thread.status === "pending") {
-    const chosen = readPendingThreadStartContext(
-      deps,
+    const chosen = readStartupChoiceContext(
+      deps.db,
       thread.id,
     )?.chosenReasoningLevel;
     return {
@@ -311,14 +309,14 @@ export function forgetChosenReasoningLevel(
   deps: Pick<AppDeps, "db">,
   threadId: string,
 ): void {
-  const startContext = readPendingThreadStartContext(deps, threadId);
+  const startContext = readStartupChoiceContext(deps.db, threadId);
   if (startContext?.chosenReasoningLevel === undefined) {
     return;
   }
   const { chosenReasoningLevel: _forgotten, ...context } = startContext;
   setThreadStartupContext(deps.db, {
     threadId,
-    startupContext: JSON.stringify({ kind: "pending", ...context }),
+    startupContext: JSON.stringify(context),
   });
 }
 
