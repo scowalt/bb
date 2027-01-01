@@ -497,6 +497,7 @@ const OPTIONAL_SERVER_FIELD_GROUPS: readonly OptionalServerFieldGroup[] = [
       "updateThreadRequestSchema.sectionId",
       "updateThreadRequestSchema.parentThreadId",
       "updateThreadRequestSchema.reasoningLevel",
+      "updateThreadRequestSchema.unpinReasoningLevel",
       "updateThreadRequestSchema.sessionOptions",
       "updateThreadRequestSchema.title",
       "updateThreadRequestSchema.visibility",
@@ -972,6 +973,38 @@ describe("public terminal contracts", () => {
         truncated: false,
         exitCode: null,
         closeReason: null,
+      }).success,
+    ).toBe(false);
+  });
+});
+
+describe("thread updates", () => {
+  it("keeps unpinning distinct from clearing the reasoning level", () => {
+    const schema = contract.updateThreadRequestSchema;
+    expect(schema.parse({ unpinReasoningLevel: true })).toEqual({
+      unpinReasoningLevel: true,
+    });
+    expect(schema.parse({ reasoningLevel: null })).toEqual({
+      reasoningLevel: null,
+    });
+    expect(schema.safeParse({ unpinReasoningLevel: false }).success).toBe(
+      false,
+    );
+    expect(schema.safeParse({}).success).toBe(false);
+  });
+
+  it.each([
+    { model: "model" },
+    { reasoningLevel: "high" },
+    { reasoningLevel: null },
+    { title: "New title" },
+    { sectionId: null },
+    { sessionOptions: {} },
+  ])("rejects unpinning alongside %j", (changes) => {
+    expect(
+      contract.updateThreadRequestSchema.safeParse({
+        unpinReasoningLevel: true,
+        ...changes,
       }).success,
     ).toBe(false);
   });
