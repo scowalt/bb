@@ -82,6 +82,7 @@ async function runWithinTimeBox<TRequest, TChoice>(
 
 export async function askExecutionChooser<TRequest, TChoice>(
   args: AskExecutionChooserArgs<TRequest, TChoice>,
+  onDecline?: () => Promise<TChoice | null>,
 ): Promise<TChoice | null> {
   const { pluginId } = args.registration;
   const invocation = await args.bridge.invokeChooser(
@@ -97,7 +98,7 @@ export async function askExecutionChooser<TRequest, TChoice>(
     return null;
   }
   if (invocation.value === null) {
-    return null;
+    return onDecline?.() ?? null;
   }
   const refuse = (reason: string): null => {
     args.logger.warn(

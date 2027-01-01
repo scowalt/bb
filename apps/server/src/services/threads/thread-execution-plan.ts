@@ -29,7 +29,7 @@ import {
 import { getLastExecutionOptions } from "./thread-events.js";
 import { toThreadQueuedMessage } from "./thread-queued-messages.js";
 import { getSupportedReasoningLevelsForProvider } from "./thread-reasoning-policy.js";
-import { carriedReasoningLevelChooser } from "./turn-reasoning-level-chooser.js";
+import { carriedReasoningLevel } from "./turn-reasoning-level-chooser.js";
 
 interface ExecutionPlanFieldInput<TValue> {
   source: CallerExecutionInputSource;
@@ -363,11 +363,17 @@ export function resolveExistingThreadExecutionPlanSync(
     thread,
   });
 
-  const reasoningLevel =
-    args.input.reasoningLevel?.value ??
-    thread.reasoningLevelOverride ??
-    lastExecution?.reasoningLevel ??
-    defaults.reasoningLevel;
+  const { reasoningLevel, chosenBy: reasoningLevelChosenBy } =
+    args.input.reasoningLevel?.source === "explicit"
+      ? { reasoningLevel: args.input.reasoningLevel.value, chosenBy: null }
+      : carriedReasoningLevel(
+          deps,
+          thread,
+          args.input.reasoningLevel?.value ??
+            thread.reasoningLevelOverride ??
+            lastExecution?.reasoningLevel ??
+            defaults.reasoningLevel,
+        );
   validateProviderReasoningLevel(
     deps.providerRegistry,
     thread.providerId,
@@ -382,10 +388,6 @@ export function resolveExistingThreadExecutionPlanSync(
       })
     : DEFAULT_SERVICE_TIER;
 
-  const reasoningLevelChosenBy =
-    args.input.reasoningLevel?.source === "explicit"
-      ? null
-      : carriedReasoningLevelChooser(deps, thread, reasoningLevel);
   const resolvedExecution = {
     model,
     permissionMode,

@@ -1,11 +1,14 @@
 import {
   getLastStoredTurnRequestEvent,
+  getQueuedThreadStartMessage,
+  getStoredTurnStartedSequence,
   getThread,
   listRunningThreads,
   setThreadExecutionOverride,
   setThreadStartupContext,
   type QueuedThreadMessageExecution,
   type QueuedThreadMessageRow,
+  type ThreadExecutionOverride,
 } from "@bb/db";
 import {
   isStandaloneBuiltinClearCommand,
@@ -16,17 +19,28 @@ import {
   type Thread,
 } from "@bb/domain";
 import type { SendMessageRequest } from "@bb/server-contract";
-import type { TurnReasoningLevelRequest } from "@get-bb/plugin-sdk";
+import type {
+  TurnReasoningLevelChoice,
+  TurnReasoningLevelRequest,
+} from "@get-bb/plugin-sdk";
 import { validateTurnReasoningLevelChoice } from "@get-bb/plugin-sdk/internal/host-policy";
+import { ApiError } from "../../errors.js";
 import type { AppDeps } from "../../types.js";
-import { resolveEnvironmentHostId } from "../hosts/permission-ceiling.js";
 import {
   askExecutionChooser,
   pluginExecutionChooserBridge,
 } from "../plugins/plugin-execution-chooser.js";
-import { readPendingThreadStartContext } from "./dispatch-attempt.js";
+import {
+  readPendingThreadStartContext,
+  threadTargetHostId,
+} from "./dispatch-attempt.js";
 import { buildExecutionOptions } from "./thread-commands.js";
-import { getLastExecutionOptions } from "./thread-events.js";
+import { parseStoredTurnRequestEvent } from "./thread-events.js";
+import { getSupportedReasoningLevelsForProvider } from "./thread-reasoning-policy.js";
+import {
+  readUnpinnedReasoningLevel,
+  saveUnpinnedReasoningLevel,
+} from "./thread-reasoning-level-unpin.js";
 import {
   buildExistingThreadExecutionInput,
   providerSupportsReasoningLevel,
@@ -72,38 +86,149 @@ function hasReasoningLevelOverride(
   );
 }
 
-export function carriedReasoningLevelChooser(
+export function carriedReasoningLevel(
   deps: Pick<AppDeps, "db">,
   thread: Pick<Thread, "id" | "status">,
   reasoningLevel: ReasoningLevel,
-): string | null {
+  joinsRunningTurn = false,
+): Pick<TurnReasoningLevel, "reasoningLevel" | "chosenBy"> {
   if (hasReasoningLevelOverride(deps, thread.id)) {
-    return null;
+    return { reasoningLevel, chosenBy: null };
   }
-  if (thread.status !== "pending") {
-    return (
-      getLastExecutionOptions(deps, thread.id)?.reasoningLevelChosenBy ?? null
-    );
+  if (thread.status === "pending") {
+    const chosen = readPendingThreadStartContext(
+      deps,
+      thread.id,
+    )?.chosenReasoningLevel;
+    return {
+      reasoningLevel,
+      chosenBy:
+        chosen?.reasoningLevel === reasoningLevel ? chosen.pluginId : null,
+    };
   }
-  const chosen = readPendingThreadStartContext(
+  const last = getLastStoredTurnRequestEvent(deps.db, thread.id);
+  const unpinned = readUnpinnedReasoningLevel(
     deps,
     thread.id,
-  )?.chosenReasoningLevel;
-  return chosen?.reasoningLevel === reasoningLevel ? chosen.pluginId : null;
+    last?.sequence ?? 0,
+  );
+  const previous =
+    last === null ? null : parseStoredTurnRequestEvent(last).execution;
+  if (unpinned === null) {
+    return {
+      reasoningLevel,
+      chosenBy: previous?.reasoningLevelChosenBy ?? null,
+    };
+  }
+  return {
+    reasoningLevel:
+      joinsRunningTurn && previous !== null
+        ? previous.reasoningLevel
+        : unpinned.reasoningLevel,
+    chosenBy: unpinned.pluginId,
+  };
 }
 
 function levelWithoutAsking(
   deps: TurnChooserDeps,
   { execution, named, thread }: TurnLevelArgs,
+  joinsRunningTurn = false,
 ): TurnReasoningLevel {
   const { reasoningLevel } = execution;
-  return {
-    reasoningLevel,
-    chosenBy: named
-      ? null
-      : carriedReasoningLevelChooser(deps, thread, reasoningLevel),
-    change: null,
-  };
+  const level = named
+    ? { reasoningLevel, chosenBy: null }
+    : carriedReasoningLevel(deps, thread, reasoningLevel, joinsRunningTurn);
+  return { ...level, change: null };
+}
+
+function turnChooser(deps: TurnChooserDeps, thread: Thread, model: string) {
+  const bridge = pluginExecutionChooserBridge();
+  const registration = bridge?.getTurnReasoningLevelChooser();
+  if (bridge === undefined || registration === undefined) return null;
+  const ask = (
+    reasoningLevel: ReasoningLevel,
+    source: TurnReasoningLevelRequest["source"],
+    onDecline?: () => Promise<TurnReasoningLevelChoice | null>,
+  ) =>
+    askExecutionChooser(
+      {
+        bridge,
+        logger: deps.logger,
+        registration,
+        request: {
+          threadId: thread.id,
+          projectId: thread.projectId,
+          hostId: threadTargetHostId(deps, thread),
+          providerId: thread.providerId,
+          model,
+          reasoningLevel,
+          source,
+        },
+        validate: validateTurnReasoningLevelChoice,
+        refusalReason: (proposed) =>
+          providerSupportsReasoningLevel(
+            deps.providerRegistry,
+            thread.providerId,
+            proposed.reasoningLevel,
+          )
+            ? null
+            : `provider "${thread.providerId}" does not support the ${proposed.reasoningLevel} reasoning level`,
+        label: "turn reasoning level chooser",
+        fallback: "keeping the turn's reasoning level",
+      },
+      onDecline,
+    );
+  return { pluginId: registration.pluginId, ask };
+}
+
+export async function unpinThreadReasoningLevel(
+  deps: TurnChooserDeps & Pick<AppDeps, "hub">,
+  thread: Thread & ThreadExecutionOverride,
+): Promise<void> {
+  const lastRequestSequence =
+    getLastStoredTurnRequestEvent(deps.db, thread.id)?.sequence ?? 0;
+  const queuedStart =
+    thread.status === "pending"
+      ? getQueuedThreadStartMessage(deps.db, thread.id)
+      : null;
+  const { model, reasoningLevel } = await buildExecutionOptions(
+    deps,
+    {},
+    { threadId: thread.id },
+  );
+  const chooser = turnChooser(deps, thread, model);
+  if (chooser === null) {
+    throw new ApiError(
+      409,
+      "invalid_request",
+      "No turn reasoning level chooser is registered.",
+    );
+  }
+  const choice = await chooser.ask(reasoningLevel, "chooser", async () => {
+    const alternate = getSupportedReasoningLevelsForProvider(
+      deps.providerRegistry,
+      thread.providerId,
+    ).find((level) => level !== reasoningLevel);
+    if (alternate === undefined) return null;
+    const preview = await chooser.ask(alternate, "chooser");
+    return preview?.reasoningLevel === reasoningLevel ? preview : null;
+  });
+  if (choice === null) {
+    throw new ApiError(
+      409,
+      "invalid_request",
+      `${chooser.pluginId} did not choose a reasoning level for ${model}. The thread's level is unchanged.`,
+    );
+  }
+  saveUnpinnedReasoningLevel(deps, {
+    thread,
+    lastRequestSequence,
+    queuedStart,
+    choice: {
+      pluginId: chooser.pluginId,
+      reasoningLevel: choice.reasoningLevel,
+    },
+  });
 }
 
 async function chooseTurnLevel(
@@ -112,46 +237,17 @@ async function chooseTurnLevel(
 ): Promise<TurnReasoningLevel> {
   const { execution, named, thread } = args;
   const unasked = levelWithoutAsking(deps, args);
-  const bridge = pluginExecutionChooserBridge();
-  const registration = bridge?.getTurnReasoningLevelChooser();
-  if (bridge === undefined || registration === undefined) {
-    return unasked;
-  }
-  const { pluginId } = registration;
-  const source: TurnReasoningLevelRequest["source"] =
+  const chooser = turnChooser(deps, thread, execution.model);
+  if (chooser === null) return unasked;
+  const { pluginId } = chooser;
+  const source =
     named || hasReasoningLevelOverride(deps, thread.id)
       ? "explicit"
       : unasked.chosenBy === pluginId
         ? "chooser"
         : null;
-  const choice = await askExecutionChooser({
-    bridge,
-    logger: deps.logger,
-    registration,
-    request: {
-      threadId: thread.id,
-      projectId: thread.projectId,
-      hostId: resolveEnvironmentHostId(deps, thread.environmentId),
-      providerId: thread.providerId,
-      model: execution.model,
-      reasoningLevel: execution.reasoningLevel,
-      source,
-    },
-    validate: validateTurnReasoningLevelChoice,
-    refusalReason: (proposed) =>
-      providerSupportsReasoningLevel(
-        deps.providerRegistry,
-        thread.providerId,
-        proposed.reasoningLevel,
-      )
-        ? null
-        : `provider "${thread.providerId}" does not support the ${proposed.reasoningLevel} reasoning level`,
-    label: "turn reasoning level chooser",
-    fallback: "keeping the turn's reasoning level",
-  });
-  if (choice === null) {
-    return unasked;
-  }
+  const choice = await chooser.ask(unasked.reasoningLevel, source);
+  if (choice === null) return unasked;
   return {
     reasoningLevel: choice.reasoningLevel,
     chosenBy: pluginId,
@@ -233,7 +329,7 @@ export function keepReasoningLevelNamedOnClear(
 ): void {
   if (
     named === null ||
-    carriedReasoningLevelChooser(deps, thread, named) === null ||
+    carriedReasoningLevel(deps, thread, named).chosenBy === null ||
     !providerSupportsReasoningLevel(
       deps.providerRegistry,
       thread.providerId,
@@ -254,14 +350,29 @@ function lastRequestTheChooserPicked(
 ): number | null {
   const pluginId =
     pluginExecutionChooserBridge()?.getTurnReasoningLevelChooser()?.pluginId;
-  const chosenBy = getLastExecutionOptions(
+  const last = getLastStoredTurnRequestEvent(deps.db, threadId);
+  if (
+    pluginId === undefined ||
+    last === null ||
+    hasReasoningLevelOverride(deps, threadId)
+  ) {
+    return null;
+  }
+  const { execution, target } = parseStoredTurnRequestEvent(last);
+  if (execution.reasoningLevelChosenBy !== pluginId) return null;
+  const joinedAt =
+    "expectedTurnId" in target && target.expectedTurnId !== null
+      ? getStoredTurnStartedSequence(deps.db, {
+          threadId,
+          turnId: target.expectedTurnId,
+        })
+      : null;
+  return readUnpinnedReasoningLevel(
     deps,
     threadId,
-  )?.reasoningLevelChosenBy;
-  return pluginId !== undefined &&
-    chosenBy === pluginId &&
-    !hasReasoningLevelOverride(deps, threadId)
-    ? (getLastStoredTurnRequestEvent(deps.db, threadId)?.sequence ?? null)
+    joinedAt ?? last.sequence,
+  ) === null
+    ? last.sequence
     : null;
 }
 
@@ -365,7 +476,7 @@ export async function reasoningLevelForAttempt(
     canAskNow && args.joinsRunningTurn && !level.named
       ? answerForRunningTurn(deps, thread.id, execution.model)
       : null;
-  return answer ?? levelWithoutAsking(deps, level);
+  return answer ?? levelWithoutAsking(deps, level, args.joinsRunningTurn);
 }
 
 export async function reasoningLevelForEditedMessage(
