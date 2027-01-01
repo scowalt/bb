@@ -1015,6 +1015,7 @@ Returns: `{ id: string; projectId: string; environmentId: string | null; provide
   sessionOptions?: { [key: string]: unknown };
   threadId: string;
   title?: string | null;
+  unpinReasoningLevel?: true;
   visibility?: "hidden" | "visible";
 }
 ```

@@ -1046,6 +1046,7 @@ function updateJson(args: ThreadUpdateArgs): UpdateThreadRequest {
     parentThreadId: args.parentThreadId,
     model: args.model,
     reasoningLevel: args.reasoningLevel,
+    unpinReasoningLevel: args.unpinReasoningLevel,
     sessionOptions: args.sessionOptions,
     visibility: args.visibility,
     parentNotifications: args.parentNotifications,

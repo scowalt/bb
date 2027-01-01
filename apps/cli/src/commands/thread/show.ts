@@ -726,7 +726,9 @@ function printThreadStatus(
   console.log(`  Provider: ${thread.providerId}`);
   if (executionOptions !== null) {
     console.log(`  Model: ${executionOptions.model}`);
-    console.log(`  Reasoning level: ${executionOptions.reasoningLevel}`);
+    console.log(
+      `  Reasoning level (next turn): ${executionOptions.reasoningLevel}`,
+    );
   }
   if (thread.parentThreadId) {
     console.log(`  Parent: ${thread.parentThreadId}`);

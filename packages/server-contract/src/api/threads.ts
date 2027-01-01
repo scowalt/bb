@@ -899,6 +899,7 @@ export const updateThreadRequestSchema = z
     parentThreadId: z.string().min(1).nullable(),
     model: z.string().min(1).nullable(),
     reasoningLevel: reasoningLevelSchema.nullable(),
+    unpinReasoningLevel: z.literal(true),
     sessionOptions: z.record(
       z.string().min(1),
       sessionOptionValueSchema.nullable(),
@@ -908,16 +909,14 @@ export const updateThreadRequestSchema = z
   })
   .partial()
   .refine(
-    (value) =>
-      value.parentNotifications !== undefined ||
-      value.title !== undefined ||
-      value.sectionId !== undefined ||
-      value.parentThreadId !== undefined ||
-      value.model !== undefined ||
-      value.reasoningLevel !== undefined ||
-      value.sessionOptions !== undefined ||
-      value.visibility !== undefined,
+    (value) => Object.values(value).some((field) => field !== undefined),
     "At least one field must be provided",
+  )
+  .refine(
+    ({ unpinReasoningLevel, ...changes }) =>
+      !unpinReasoningLevel ||
+      Object.values(changes).every((field) => field === undefined),
+    "Send unpinReasoningLevel separately from other thread changes",
   );
 export type UpdateThreadRequest = z.infer<typeof updateThreadRequestSchema>;
 

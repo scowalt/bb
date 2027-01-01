@@ -105,12 +105,15 @@ Inspecting:
   `workEnvironments` in `--json`), ready ones first, then newest first. Pass
   any of them to `bb git status`, `bb git diff` and
   `bb terminal create --thread <id> --environment <environment-id>`.
-  `Provider:` is the thread's agent provider. `Model:` and `Reasoning level:`
-  are what the thread's next turn uses: the sticky choice from `bb thread
-  update --model`, else the last turn's, else the project default. `--json`
-  prints them with service tier and permission mode as `executionOptions`
-  (`null` when no model resolves). `reasoningLevelChosenBy` in it is the plugin
-  that picked the reasoning level; it is absent once anyone names a level.
+  `Provider:` is the thread's agent provider. `Model:` shows the sticky model
+  from `bb thread update --model`, else the last turn's model, else the project
+  default. `Reasoning level (next turn):` shows the default for the next turn,
+  not the level of a turn in progress. A plugin can choose a different level
+  when the turn starts. To let plugins choose again after you set a level,
+  run `bb thread update [id] --unpin-reasoning-level`.
+  `--json` prints the defaults with service tier and permission mode as
+  `executionOptions` (`null` when no model resolves). `reasoningLevelChosenBy`
+  names the plugin that picked the level, if any.
   An archived thread's status line names the archive time, as in `Status: idle
   (archived 11/6/2026, 4:18:02 PM)`; status alone is the run state, so check
   `thread.archivedAt` in `--json`.

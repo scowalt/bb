@@ -177,6 +177,79 @@ describe("bb thread update command output", () => {
     });
   });
 
+  it("unpins reasoning without sending a replacement level", async () => {
+    const thread = fixtures.makeThread({
+      id: "thread-update-6",
+      projectId: "proj-1",
+      providerId: "codex",
+      status: "idle",
+    });
+    const patch = vi.fn(async () => thread);
+    stubServerApi({ "v1.threads.:id.$patch": patch });
+
+    await runCommand(
+      ["thread", "update", thread.id, "--unpin-reasoning-level"],
+      register,
+    );
+
+    expect(patch).toHaveBeenCalledWith({
+      param: { id: thread.id },
+      json: { unpinReasoningLevel: true },
+    });
+    expect(collectLogLines(vi.mocked(console.log))).toContainEqual(
+      expect.stringContaining("Reasoning level unpinned"),
+    );
+  });
+
+  it("reports an unpin conflict without claiming success", async () => {
+    stubServerApi({
+      "v1.threads.:id.$patch": vi.fn(async () =>
+        Response.json(
+          { error: "Wait for the current turn to finish" },
+          { status: 409 },
+        ),
+      ),
+    });
+    await expect(
+      runCommand(
+        ["thread", "update", "thread-update-6", "--unpin-reasoning-level"],
+        register,
+      ),
+    ).rejects.toThrow("process.exit:1");
+    expect(vi.mocked(console.error)).toHaveBeenCalledWith(
+      expect.stringContaining("Wait for the current turn to finish"),
+    );
+    expect(console.log).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["--model", "model"],
+    ["--reasoning-level", "high"],
+    ["--clear-section"],
+  ])(
+    "rejects --unpin-reasoning-level with %s before sending changes",
+    async (...flags) => {
+      const patch = vi.fn();
+      stubServerApi({ "v1.threads.:id.$patch": patch });
+      await expect(
+        runCommand(
+          [
+            "thread",
+            "update",
+            "thread-update-6",
+            "--unpin-reasoning-level",
+            ...flags,
+          ],
+          register,
+        ),
+      ).rejects.toThrow("process.exit:1");
+      expect(vi.mocked(console.error)).toHaveBeenCalledWith(
+        expect.stringContaining("--unpin-reasoning-level separately"),
+      );
+      expect(patch).not.toHaveBeenCalled();
+    },
+  );
+
   it("bb thread update rejects an empty reasoning level before calling the API", async () => {
     const patch = vi.fn();
     stubServerApi({ "v1.threads.:id.$patch": patch });
